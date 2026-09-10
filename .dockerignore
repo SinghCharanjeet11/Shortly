@@ -39,10 +39,24 @@ server/src/generated
 .idea
 
 # --- Test and coverage artefacts -----------------------------------------
+#
+# Each needs its `**/` twin, and the reason is a trap worth stating: a
+# .dockerignore pattern is NOT recursive the way the identical line in
+# .gitignore is. Bare `coverage` matches only a top-level directory, so
+# `server/coverage` — 2.6 MB and 141 files, written by `npm run test:coverage`
+# — was being handed to the daemon as build context. That is not merely wasteful:
+# buildkit rejects the transfer outright with "invalid file request", so any
+# developer who had run coverage locally could not build the API image at all.
+# CI never saw it, because the job that builds images is not the job that
+# produces coverage.
 coverage
+**/coverage
 test-results
+**/test-results
 playwright-report
+**/playwright-report
 blob-report
+**/blob-report
 .playwright
 
 # --- Things the runtime never needs ---------------------------------------
