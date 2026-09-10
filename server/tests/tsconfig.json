@@ -1,0 +1,21 @@
+{
+  // Tests are run by Vitest, not compiled into `dist`, so they sit outside
+  // `server/tsconfig.json` (whose `rootDir` is `src`).
+  //
+  // They still need a project of their own, for the same two reasons the
+  // prisma/ scripts do:
+  //   • `tsc -p tests` type-checks them in CI (`npm run typecheck:tests`);
+  //   • ESLint's project service discovers this file by walking up from a test,
+  //     which is what lets type-aware rules run on test code at all.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["node", "vitest/globals"]
+  },
+  // `../src/types` carries the global Express augmentation (`req.user`,
+  // `req.requestId`). Integration tests import the controllers that rely on it,
+  // so without this the project compiles them against un-augmented Express and
+  // fails on every `req.user`. Unit tests never reached that code, which is why
+  // this only became necessary once integration tests existed.
+  "include": ["**/*.ts", "../src/types/**/*.d.ts", "../vitest.config.ts"]
+}

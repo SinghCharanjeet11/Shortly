@@ -1,0 +1,27 @@
+{
+  "name": "@shortly/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The API contract shared by the Shortly server and client: Zod schemas, inferred types, and constants.",
+  "//exports": "Consumers import from '@shortly/shared'. Sub-path exports are deliberately NOT offered — one entry point keeps the contract discoverable.",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "dev": "tsc -b --watch --preserveWatchOutput",
+    "clean": "tsc -b --clean"
+  },
+  "dependencies": {
+    "zod": "^4.4.3"
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": "./src",
+    "outDir": "./dist-types",
+
+    // Browser target — DOM types instead of Node's.
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["vite/client"],
+
+    // Vite compiles TS; tsc only type-checks. `noEmit` is false because
+    // `composite` requires declaration output for project references.
+    "jsx": "react-jsx",
+    "moduleResolution": "bundler",
+    "module": "ESNext",
+    "allowImportingTsExtensions": false,
+    "emitDeclarationOnly": true,
+
+    /*
+     * `@/*` alias — required by shadcn/ui, which generates components that
+     * import each other through it. Mirrored in vite.config.ts, since TypeScript
+     * only resolves types here; the bundler needs its own copy.
+     *
+     * Deliberately no `baseUrl`. TypeScript 6 reports it as deprecated (TS5101)
+     * and drops it in 7, which fails `tsc -b` outright — taking `npm run build`,
+     * CI and the client Docker image with it. Without one, `paths` resolves
+     * relative to this file, which is exactly what the entry below already
+     * assumed, so removing it changes no resolution behaviour.
+     */
+    "paths": {
+      "@/*": ["./src/*"]
+    }
+  },
+  "references": [{ "path": "../packages/shared" }],
+  // `vite.config.ts` is deliberately excluded: it sits outside `rootDir` (src),
+  // and including it makes `tsc -b` fail. It is type-checked by `tsconfig.node.json`.
+  "include": ["src/**/*"],
+  "exclude": ["dist", "dist-types", "node_modules"]
+}

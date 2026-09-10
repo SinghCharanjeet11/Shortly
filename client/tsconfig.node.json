@@ -1,0 +1,16 @@
+{
+  // Type-checks the build tooling (vite.config.ts), which runs in Node rather
+  // than the browser and therefore needs a different lib and module resolution
+  // than the app itself.
+  //
+  // Kept out of the main project because it sits outside `rootDir: src`, which
+  // `tsc -b` rejects. ESLint also finds this by walking up from vite.config.ts.
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "moduleResolution": "bundler",
+    "module": "ESNext",
+    "types": ["node"]
+  },
+  "include": ["vite.config.ts"]
+}

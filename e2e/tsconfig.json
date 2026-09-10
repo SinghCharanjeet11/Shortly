@@ -1,0 +1,16 @@
+{
+  // Playwright specs run in Node and are never compiled into any workspace's
+  // build output, so — like server/prisma and server/tests — they need a project
+  // of their own. ESLint's project service discovers this by walking up from a
+  // spec file, which is what lets type-aware rules run here.
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "moduleResolution": "bundler",
+    "module": "ESNext",
+    // DOM types for `page.evaluate` callbacks, which execute in the browser.
+    "lib": ["ES2023", "DOM"],
+    "types": ["node"]
+  },
+  "include": ["**/*.ts", "../playwright.config.ts"]
+}

@@ -1,0 +1,7 @@
+{
+  "//": "Runs only on staged files, so the pre-commit hook stays fast as the repo grows.",
+  "*.{ts,tsx,js,mjs}": ["eslint --fix", "prettier --write"],
+  "*.{json,md,yml,yaml}": ["prettier --write"],
+  "//prisma": "`--schema` is not optional here. `prisma format` ignores a positional path, so without it the CLI falls back to searching ./prisma/schema.prisma relative to the directory lint-staged runs in — the repo root, where there is none: both the schema and its prisma.config.ts live under server/. lint-staged appends the staged path, which is exactly the argument --schema wants. This assumes a single schema file, which is also all Prisma supports.",
+  "*.prisma": ["prisma format --schema"]
+}

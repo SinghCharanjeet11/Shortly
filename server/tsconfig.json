@@ -1,0 +1,14 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": "./src",
+    "outDir": "./dist",
+    "types": ["node"]
+  },
+  // Declaring the reference (rather than just importing the package) is what lets
+  // `tsc -b` rebuild @shortly/shared automatically whenever the contract changes.
+  "references": [{ "path": "../packages/shared" }],
+  "include": ["src/**/*"],
+  "exclude": ["dist", "node_modules"]
+}

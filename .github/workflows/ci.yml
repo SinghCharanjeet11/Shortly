@@ -1,0 +1,240 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Lets you re-run the pipeline without pushing an empty commit.
+  workflow_dispatch:
+
+# A new push to the same branch cancels the run already in flight. Without this,
+# a busy branch queues up runs that are obsolete before they finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '22'
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Static analysis — fast, no services, fails first
+  # ---------------------------------------------------------------------------
+  # Split from the test job on purpose: a lint error should be reported in ~1
+  # minute, not after Postgres has finished booting.
+  static:
+    name: Lint & typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          # Caches ~/.npm keyed on the lockfile.
+          cache: npm
+
+      # `npm ci` over `npm install`: installs exactly the lockfile and fails if
+      # the lockfile is stale, which is what CI should do.
+      - run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      # Covers the build graph plus the prisma/ scripts and tests/, which sit
+      # outside it and need their own passes.
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Check formatting
+        run: npm run format:check
+
+  # ---------------------------------------------------------------------------
+  # Unit tests + coverage gate
+  # ---------------------------------------------------------------------------
+  unit:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+
+      # Pure logic — no database, no Redis, no network.
+      - name: Unit tests with coverage
+        run: npm run test:coverage --workspace @shortly/server
+
+      - name: Client tests
+        run: npm test --workspace @shortly/client
+
+      - uses: actions/upload-artifact@v4
+        # `always()` so a failing run still uploads the report — that is exactly
+        # when you want to read it.
+        if: always()
+        with:
+          name: coverage
+          path: server/coverage
+          retention-days: 7
+
+  # ---------------------------------------------------------------------------
+  # Integration tests — real Postgres and Redis
+  # ---------------------------------------------------------------------------
+  integration:
+    name: Integration tests
+    runs-on: ubuntu-latest
+
+    # Service containers, not mocks. These tests exist to catch the things only
+    # a real database can produce: constraint violations, transaction semantics,
+    # cascade behaviour, and SQL that is simply wrong.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: shortly
+          POSTGRES_PASSWORD: shortly_dev_password
+          # Must end in `_test`. The integration setup refuses to run against
+          # anything else, so a misconfigured workflow cannot touch real data.
+          POSTGRES_DB: shortly_test
+        ports: ['5433:5432']
+        options: >-
+          --health-cmd "pg_isready -U shortly -d shortly_test"
+          --health-interval 10s --health-timeout 5s --health-retries 5
+
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        # Matches production: this instance would hold the BullMQ queue, and an
+        # evicting policy silently drops jobs.
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s --health-timeout 3s --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+
+      # The shared contract must be compiled before the server can import it.
+      - name: Build shared package
+        run: npx tsc -b packages/shared
+
+      - name: Integration tests
+        run: npm run test:integration --workspace @shortly/server
+
+  # ---------------------------------------------------------------------------
+  # Build — application and images
+  # ---------------------------------------------------------------------------
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    # Only worth building if the code is clean and correct.
+    needs: [static, unit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+
+      - name: Build all workspaces
+        run: npm run build
+
+      - name: Build client bundle
+        run: npm run build --workspace @shortly/client
+
+      - uses: docker/setup-buildx-action@v3
+
+      # Built but not pushed. This proves the Dockerfiles work on every PR —
+      # a broken image should fail here, not at deploy time.
+      - name: Build API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: server/Dockerfile
+          push: false
+          # GitHub Actions cache, so unchanged dependency layers are reused
+          # between runs instead of reinstalling from scratch every time.
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build client image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: client/Dockerfile
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # ---------------------------------------------------------------------------
+  # End-to-end — a real browser against the real stack
+  # ---------------------------------------------------------------------------
+  e2e:
+    name: E2E tests
+    runs-on: ubuntu-latest
+    needs: [static]
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: shortly
+          POSTGRES_PASSWORD: shortly_dev_password
+          POSTGRES_DB: shortly
+        ports: ['5433:5432']
+        options: >-
+          --health-cmd "pg_isready -U shortly -d shortly"
+          --health-interval 10s --health-timeout 5s --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s --health-timeout 3s --health-retries 5
+
+    env:
+      DATABASE_URL: postgresql://shortly:shortly_dev_password@localhost:5433/shortly?schema=public
+      REDIS_URL: redis://localhost:6379
+      BASE_URL: http://localhost:4000
+      CLIENT_URL: http://localhost:5173
+      # Throwaway values — CI only, never reused anywhere.
+      JWT_ACCESS_SECRET: ci-access-secret-at-least-32-characters-long
+      JWT_REFRESH_SECRET: ci-refresh-secret-at-least-32-characters-diff
+      IP_HASH_PEPPER: ci-ip-hash-pepper-at-least-32-characters-ok
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+
+      - name: Build workspaces
+        run: npm run build
+
+      - name: Apply migrations
+        run: npm run db:deploy --workspace @shortly/server
+
+      # `--only-shell` fetches the headless shell rather than full Chrome —
+      # smaller download, and the tests never need a headed browser.
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps chromium --only-shell
+
+      # Playwright starts the API and client itself (see playwright.config.ts).
+      - name: Run E2E
+        run: npx playwright test
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: playwright-report
+          retention-days: 7

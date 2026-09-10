@@ -1,0 +1,39 @@
+{
+  "name": "@shortly/client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Shortly web client — React 19 + Vite + Tailwind.",
+  "scripts": {
+    "dev": "vite --strictPort",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -b",
+    "test": "vitest run",
+    "//dev": "--strictPort so a busy 5173 fails loudly. Without it Vite silently moves to 5174, which breaks the API proxy assumption and anything polling 5173 (Playwright, docs, bookmarks)."
+  },
+  "dependencies": {
+    "@fontsource-variable/open-sans": "^5.3.0",
+    "@fontsource-variable/raleway": "^5.3.0",
+    "@shortly/shared": "*",
+    "@tanstack/react-query": "^5.101.4",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "lucide-react": "^1.31.0",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8",
+    "react-router-dom": "^7.18.2",
+    "recharts": "^3.10.1",
+    "tailwind-merge": "^3.6.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.3",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^6.0.5",
+    "tailwindcss": "^4.3.3",
+    "typescript": "^6.0.3",
+    "vite": "^8.2.0",
+    "vitest": "^4.1.10"
+  }
+}

@@ -1,0 +1,41 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+build/
+*.tsbuildinfo
+
+# Prisma Client is generated from schema.prisma, so it is build output, not source.
+# `postinstall` regenerates it — committing it would just create merge conflicts.
+server/src/generated/
+client/dist-types/
+
+# Environment — .env.example IS committed, real .env files never are
+.env
+.env.*
+!.env.example
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# Test / coverage artefacts
+coverage/
+.nyc_output/
+test-results/
+playwright-report/
+
+# Editor & OS
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+.DS_Store
+Thumbs.db
+
+# Caches
+.eslintcache
+.turbo/
+.cache/

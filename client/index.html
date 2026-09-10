@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Shortly — Short links with real analytics</title>
+    <meta
+      name="description"
+      content="Shorten any URL, track every click, and see where your traffic actually comes from."
+    />
+    <!--
+      Set before first paint so a dark-mode user never sees a white flash.
+
+      External rather than inline so the CSP in client/security-headers.conf can
+      stay at `script-src 'self'` — see the header comment in the file itself.
+      No `defer`: this has to run before the first paint.
+    -->
+    <script src="/theme-init.js"></script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

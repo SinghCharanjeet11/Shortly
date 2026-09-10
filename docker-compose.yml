@@ -1,0 +1,72 @@
+# Local development infrastructure.
+#
+# Phase 0 runs only the stateful dependencies in Docker (Postgres + Redis) while the
+# API and worker run on the host with hot reload — that is the fastest inner loop.
+# Phase 10 adds `api` and `worker` service definitions here so the whole stack can be
+# brought up exactly as it runs in production.
+#
+#   npm run docker:up      start
+#   npm run docker:reset   wipe volumes and start clean
+name: shortly
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: shortly-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-shortly}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-shortly_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-shortly}
+    ports:
+      # Exposed on 5433 rather than 5432 so it never collides with a Postgres
+      # already installed on the host machine.
+      - '${POSTGRES_PORT:-5433}:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      # `npm run dev` should wait for a *ready* database, not merely a started
+      # container — pg_isready is the difference between the two.
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-shortly} -d ${POSTGRES_DB:-shortly}']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    container_name: shortly-redis
+    restart: unless-stopped
+    # appendonly yes = AOF persistence. The cache itself is disposable, but the
+    # BullMQ analytics queue also lives in Redis, and queued click events must
+    # survive a restart rather than vanishing.
+    #
+    # `noeviction`, NOT `allkeys-lru` — this one matters.
+    #
+    # `allkeys-lru` lets Redis discard *any* key when memory runs short, which is
+    # exactly right for a pure cache and exactly wrong here: the same instance
+    # holds the BullMQ queue, so a memory spike would silently evict pending
+    # click events. They would not fail, error, or retry — they would simply
+    # cease to exist, which is the worst possible failure mode for a queue.
+    # (BullMQ warns about this at startup, which is how it was caught.)
+    #
+    # With `noeviction`, a full Redis rejects writes instead. Cache writes then
+    # fail loudly, and `withRedisFallback` degrades the redirect to a Postgres
+    # lookup — slower, but nothing is lost. Losing throughput beats losing data.
+    #
+    # At real scale the cleaner answer is two Redis instances: an evicting one
+    # for cache, a durable one for the queue. Noted in docs/DESIGN.md.
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy noeviction
+    ports:
+      - '${REDIS_PORT:-6379}:6379'
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  postgres_data:
+  redis_data:

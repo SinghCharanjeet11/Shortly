@@ -1,0 +1,19 @@
+{
+  // Scripts in this folder (seed.ts) are run by `tsx` at development time — they
+  // are never part of the compiled server bundle, which is why they sit outside
+  // `server/tsconfig.json` (whose `rootDir` is `src`, and whose output layout
+  // would break if `prisma/` were folded in).
+  //
+  // They still deserve full type-checking, so they get their own project:
+  //   • `tsc -p prisma` verifies them in CI (`npm run typecheck:prisma`);
+  //   • ESLint's project service finds this file by walking up from seed.ts,
+  //     which is what lets type-aware rules run here at all.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // Type-check only. `tsx` executes the TypeScript directly, so there is
+    // nothing to emit and no build artefact to clean up.
+    "noEmit": true,
+    "types": ["node"]
+  },
+  "include": ["**/*.ts"]
+}

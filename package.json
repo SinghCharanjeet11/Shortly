@@ -1,0 +1,62 @@
+{
+  "name": "shortly",
+  "version": "0.1.0",
+  "private": true,
+  "//type": "The root holds no runtime code — only ESM config files (eslint, commitlint). Each workspace declares its own module system.",
+  "type": "module",
+  "description": "Shortly — a production-grade URL shortener with analytics, auth, and a pluggable short-code engine.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.0.0",
+    "npm": ">=10.0.0"
+  },
+  "//workspaces": "`client` is added in Phase 8; listing a path that does not exist yet would break npm install.",
+  "workspaces": [
+    "packages/*",
+    "server",
+    "client"
+  ],
+  "scripts": {
+    "//dev": "Runs the shared contract package in watch mode alongside the API, so a schema edit is immediately visible to the server.",
+    "dev": "concurrently -n shared,server,worker,client -c magenta,cyan,yellow,green \"npm run dev -w @shortly/shared\" \"npm run dev -w @shortly/server\" \"npm run worker -w @shortly/server\" \"npm run dev -w @shortly/client\"",
+    "//build": "`tsc -b` walks the project-reference graph, so shared is always built before its dependents.",
+    "build": "tsc -b",
+    "clean": "tsc -b --clean",
+    "//typecheck": "`tsc -b` covers the referenced projects; prisma/ scripts and tests/ sit outside the build graph and need their own passes.",
+    "typecheck": "tsc -b && npm run typecheck:prisma -w @shortly/server && npm run typecheck:tests -w @shortly/server && tsc -p e2e",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "npm run test --workspaces --if-present",
+    "//docker": "Brings up Postgres + Redis. The API and worker run on the host during development for fast reloads.",
+    "docker:up": "docker compose up -d",
+    "docker:down": "docker compose down",
+    "docker:reset": "docker compose down -v && docker compose up -d",
+    "docker:logs": "docker compose logs -f",
+    "prepare": "husky",
+    "//deps-note": "TypeScript is pinned to 6.x deliberately. TS 7 is released, but typescript-eslint@8 declares a peer range of <6.1.0 — upgrading would silently disable type-aware linting, which is where no-floating-promises comes from. Revisit when typescript-eslint ships TS 7 support.",
+    "dev:api": "concurrently -n shared,server,worker -c magenta,cyan,yellow \"npm run dev -w @shortly/shared\" \"npm run dev -w @shortly/server\" \"npm run worker -w @shortly/server\"",
+    "test:e2e": "playwright test",
+    "test:e2e:ui": "playwright test --ui",
+    "//test:all": "The full pyramid. Integration and e2e need docker:up.",
+    "test:all": "npm run test && npm run test:integration -w @shortly/server && npm run test:e2e",
+    "test:integration": "npm run test:integration -w @shortly/server",
+    "test:coverage": "npm run test:coverage -w @shortly/server"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "^21.2.1",
+    "@commitlint/config-conventional": "^21.2.0",
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.62.1",
+    "concurrently": "^10.0.4",
+    "eslint": "^10.0.1",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "husky": "^9.1.7",
+    "lint-staged": "^16.4.0",
+    "prettier": "^3.9.6",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.65.0"
+  }
+}

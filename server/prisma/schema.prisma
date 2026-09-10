@@ -1,0 +1,214 @@
+// Shortly data model.
+//
+// The shape here follows directly from the access patterns in docs/WORKFLOW.md:
+//   • `urls` is read constantly by short_code  → that column carries a unique B-tree index
+//   • `clicks` is write-heavy and append-only  → narrow rows, no updates, batched inserts
+//   • `users` is read rarely, on auth only     → no special tuning needed
+//
+// Indexes are declared for the queries we actually run, not speculatively. Every
+// index makes writes slower, so an unused one is a permanent tax.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+
+  // Emit `./enums.js` in import specifiers, not `./enums.ts`.
+  //
+  // Left unset, Prisma *infers* the extension from the surrounding tsconfig.
+  // That inference is environment-dependent, and it broke the Docker build in a
+  // way local development could never reveal: inside the image `npm ci` (and
+  // therefore `prisma generate`) runs before the tsconfigs are copied, so Prisma
+  // saw no config and emitted `.ts` specifiers. Those survive compilation
+  // verbatim under NodeNext, producing a `dist` that fails at import with
+  // ERR_MODULE_NOT_FOUND for a file that only ever existed as TypeScript.
+  //
+  // Locally it never surfaced because `tsx` resolves `.ts` happily — the fault
+  // only appears when running the compiled output, which dev never does.
+  // Setting this explicitly makes the output identical in every environment.
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+/// An account. Links can also exist without one (anonymous shortening).
+model User {
+  /// UUIDv7, not v4, deliberately. v7 embeds a timestamp in its high bits, so
+  /// generated ids sort roughly by creation time. That gives new rows B-tree
+  /// locality on insert instead of scattering writes across the whole index —
+  /// the same reason we don't use random v4 keys on a high-insert table.
+  id String @id @default(uuid(7))
+
+  /// Stored already lowercased and trimmed — `emailSchema` in @shortly/shared
+  /// normalises before this value ever reaches the database. That is why a plain
+  /// unique index is enough here and the `citext` extension is not needed: two
+  /// spellings of one address can never both be persisted.
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  name         String
+  role         UserRole @default(USER)
+
+  emailVerified Boolean @default(false) @map("email_verified")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  urls          Url[]
+  apiKeys       ApiKey[]
+  refreshTokens RefreshToken[]
+
+  @@map("users")
+}
+
+/// A short link. The central entity of the application.
+model Url {
+  id String @id @default(uuid(7))
+
+  /// The hot lookup key. Every redirect resolves through this unique index, so
+  /// it is the single most performance-critical column in the schema.
+  shortCode String @unique @map("short_code") @db.VarChar(32)
+
+  /// Not `@db.VarChar` — destinations vary wildly in length and Postgres `text`
+  /// has no performance penalty over a bounded varchar. The 2048-character limit
+  /// is enforced at the API edge by Zod, where a violation can be reported to the
+  /// user as a field error rather than surfacing as a database exception.
+  originalUrl String @map("original_url")
+
+  /// Null means an anonymous link. `onDelete: Cascade` means deleting an account
+  /// really deletes its links — a GDPR erasure request must not leave orphans.
+  userId String? @map("user_id")
+  user   User?   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  title String? @db.VarChar(200)
+
+  /// Set ⇒ the link is password-protected. Argon2id, same as account passwords.
+  passwordHash String? @map("password_hash")
+
+  expiresAt DateTime? @map("expires_at") @db.Timestamptz(3)
+  maxClicks Int?      @map("max_clicks")
+
+  /// Denormalised counter, so the dashboard never runs COUNT(*) over `clicks`.
+  /// Incremented in Redis on the hot path and flushed here periodically by the
+  /// worker; `clicks` remains the authoritative record if the two ever diverge.
+  clickCount Int @default(0) @map("click_count")
+
+  /// Manual disable. Kept separate from `deletedAt` so a user can pause a link
+  /// and resume it later without losing its analytics history.
+  isActive Boolean @default(true) @map("is_active")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  /// Soft delete. A hard delete would cascade away the click history, which is
+  /// exactly the data a user is most likely to still want after removing a link.
+  /// It also keeps a retired short code from being handed to somebody else.
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  clicks Click[]
+
+  /// Serves the dashboard's default query: this user's links, newest first.
+  @@index([userId, createdAt(sort: Desc)])
+  /// Serves the scheduled expiry sweep. See the migration note in docs/WORKFLOW.md
+  /// about narrowing this to a partial index (`WHERE expires_at IS NOT NULL`),
+  /// which Prisma cannot express natively.
+  @@index([expiresAt])
+  @@map("urls")
+}
+
+/// One recorded click. Append-only and by far the fastest-growing table.
+model Click {
+  /// BigInt because this table outgrows a 32-bit key (2.1B) long before the
+  /// others do. It is never serialised into an API response — clicks are only
+  /// ever returned aggregated — so the BigInt→JSON friction never surfaces.
+  id BigInt @id @default(autoincrement())
+
+  urlId String @map("url_id")
+  url   Url    @relation(fields: [urlId], references: [id], onDelete: Cascade)
+
+  clickedAt DateTime @default(now()) @map("clicked_at") @db.Timestamptz(3)
+
+  /// sha256(ip + IP_HASH_PEPPER). The raw address is never written to disk.
+  /// Hashing alone would be reversible by brute force — the IPv4 space is only
+  /// ~4 billion values — so the server-side pepper is what makes this real.
+  ipHash String? @map("ip_hash") @db.VarChar(64)
+
+  country    String? @db.VarChar(2)
+  city       String?
+  referrer   String?
+  deviceType String? @map("device_type") @db.VarChar(20)
+  browser    String? @db.VarChar(50)
+  os         String? @db.VarChar(50)
+
+  /// Crawlers and link-preview bots are recorded but excluded from headline
+  /// analytics — a Slack unfurl is not a visitor, and counting it makes every
+  /// number wrong.
+  isBot Boolean @default(false) @map("is_bot")
+
+  /// Covers every analytics query: always scoped to one link, always ordered by
+  /// time. The descending sort matches how the data is actually read.
+  @@index([urlId, clickedAt(sort: Desc)])
+  @@map("clicks")
+}
+
+/// A programmatic access credential.
+model ApiKey {
+  id String @id @default(uuid(7))
+
+  userId String @map("user_id")
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// Only the hash is stored — the plaintext key is shown to the user exactly
+  /// once, at creation. A leaked database dump must not yield usable credentials.
+  keyHash   String @unique @map("key_hash")
+  /// First few characters, stored in the clear purely so the UI can render
+  /// "sk_live_a1b2…" and let a user tell their keys apart.
+  keyPrefix String @map("key_prefix") @db.VarChar(12)
+
+  name String @db.VarChar(80)
+
+  lastUsedAt DateTime? @map("last_used_at") @db.Timestamptz(3)
+  /// Revocation instead of deletion, so an audit trail survives.
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([userId])
+  @@map("api_keys")
+}
+
+/// A refresh-token session. One row per active login.
+model RefreshToken {
+  id String @id @default(uuid(7))
+
+  userId String @map("user_id")
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// Hashed, like every other credential we persist.
+  tokenHash String @unique @map("token_hash")
+
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+
+  /// Rotation chain. On refresh, the old token is revoked and this points at its
+  /// replacement. If a *already-revoked* token is ever presented, it means the
+  /// token was stolen and replayed — we then revoke the entire chain and force a
+  /// re-login. Detecting that is the whole reason rotation is worth the effort.
+  replacedById String? @unique @map("replaced_by_id")
+
+  /// Context for the "active sessions" screen, so a user can recognise and
+  /// revoke a device they don't know.
+  userAgent String? @map("user_agent")
+  ipHash    String? @map("ip_hash") @db.VarChar(64)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([userId])
+  /// Serves the scheduled purge of expired sessions.
+  @@index([expiresAt])
+  @@map("refresh_tokens")
+}

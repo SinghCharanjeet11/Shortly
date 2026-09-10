@@ -1,0 +1,149 @@
+# Production-shaped stack: the whole application in containers.
+#
+#   docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+#
+# Differs from docker-compose.yml (development) in that the API, worker and
+# client run as built images rather than on the host. Ports are closed except
+# the client's — Postgres, Redis and the API are reachable only on the internal
+# network, which is the point of putting nginx in front.
+name: shortly-prod
+
+services:
+  # ---------------------------------------------------------------------------
+  # Data stores
+  # ---------------------------------------------------------------------------
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-shortly}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:-shortly}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    # Deliberately NO ports mapping. Nothing outside this network has any
+    # business reaching the database directly.
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-shortly} -d ${POSTGRES_DB:-shortly}']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # `noeviction`, not `allkeys-lru`. This instance holds the BullMQ queue as
+    # well as the cache; an evicting policy would silently discard pending click
+    # events under memory pressure — no error, no retry, just missing data.
+    # AOF persistence for the same reason: queued events must survive a restart.
+    command: redis-server --appendonly yes --maxmemory 512mb --maxmemory-policy noeviction
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # ---------------------------------------------------------------------------
+  # Migrations — runs once, then exits
+  # ---------------------------------------------------------------------------
+  # A separate one-shot service rather than part of the API's startup.
+  #
+  # Two API replicas both migrating on boot is a race: concurrent DDL against
+  # the same database, with whichever loses reporting a confusing failure.
+  # Running migrations exactly once, before anything that needs the schema, is
+  # the only arrangement that stays correct as you scale past one instance.
+  migrate:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+      # The `migrate` stage, not the lean runtime one. The runtime image prunes
+      # Prisma's dev tooling, and the CLI depends on part of it — so migrations
+      # run from the fuller builder-derived image instead of bloating every
+      # long-lived replica with tooling used once per deploy.
+      target: migrate
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-shortly}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-shortly}?schema=public
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: 'no'
+
+  # ---------------------------------------------------------------------------
+  # Application
+  # ---------------------------------------------------------------------------
+  api:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    restart: unless-stopped
+    environment: &app_env
+      NODE_ENV: production
+      PORT: 4000
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      # Hostnames are compose service names on the internal network, and
+      # Postgres is on its own port 5432 here — not the 5433 the dev compose
+      # publishes to the host.
+      DATABASE_URL: postgresql://${POSTGRES_USER:-shortly}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-shortly}?schema=public
+      REDIS_URL: redis://redis:6379
+      # The public origin. `shortUrl` is built from this, so getting it wrong
+      # means every link handed to a user points somewhere that does not exist.
+      BASE_URL: ${BASE_URL:?BASE_URL is required}
+      CLIENT_URL: ${CLIENT_URL:-${BASE_URL}}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET is required}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET is required}
+      IP_HASH_PEPPER: ${IP_HASH_PEPPER:?IP_HASH_PEPPER is required}
+      # Exactly one proxy (nginx) sits in front. Too high and a client can spoof
+      # X-Forwarded-For to defeat per-IP rate limiting.
+      TRUST_PROXY_HOPS: 1
+      # Must stay false in production — true re-opens the SSRF hole.
+      SSRF_ALLOW_PRIVATE_HOSTS: 'false'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        # The API must not start against an un-migrated schema.
+        condition: service_completed_successfully
+
+  worker:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    restart: unless-stopped
+    # Same image as the API — they share all their code. Only the entrypoint
+    # differs, so there is one build, one image to scan, one thing to patch.
+    command: ['node', 'dist/workers/clickWorker.js']
+    environment: *app_env
+    # The image's HEALTHCHECK polls port 4000, which only the API listens on.
+    # The worker is a queue consumer with no HTTP server, so that check can only
+    # ever fail — leaving the container permanently "unhealthy" and masking a
+    # real failure if one ever happened. Liveness here is the process being
+    # alive; BullMQ's own failed-job tracking is what reports ingestion trouble.
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  client:
+    build:
+      context: .
+      dockerfile: client/Dockerfile
+    restart: unless-stopped
+    # The only published port. Everything else is reachable only from inside.
+    ports:
+      - '${HTTP_PORT:-80}:80'
+    depends_on:
+      - api
+
+volumes:
+  postgres_data:
+  redis_data:

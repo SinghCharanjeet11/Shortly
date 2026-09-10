@@ -1,0 +1,40 @@
+{
+  // Shared TypeScript settings. Every package extends this file so that compiler
+  // strictness is identical across the monorepo — a rule that holds in `server`
+  // must hold in `packages/shared` too, or the shared contract stops being a guarantee.
+  "$schema": "https://json.schemastore.org/tsconfig",
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+
+    // --- Strictness -------------------------------------------------------
+    // `strict` alone is not enough. The four flags below catch the bugs that
+    // actually reach production in a Node service:
+    "strict": true,
+    // Indexing an array/record yields `T | undefined`, forcing us to handle the
+    // missing case. Without it, `rows[0].id` type-checks and crashes at runtime.
+    "noUncheckedIndexedAccess": true,
+    // A declared optional property can't be assigned an explicit `undefined`,
+    // which keeps "absent" and "explicitly null" distinct in API payloads.
+    "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "noPropertyAccessFromIndexSignature": true,
+    "forceConsistentCasingInFileNames": true,
+
+    // --- Emit -------------------------------------------------------------
+    "declaration": true,
+    "declarationMap": true,
+    "sourceMap": true,
+    "removeComments": false,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+
+    // --- Interop ----------------------------------------------------------
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true
+  }
+}

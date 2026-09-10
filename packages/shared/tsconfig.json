@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // `composite` marks this as a referenced project: TypeScript emits .d.ts +
+    // .tsbuildinfo so dependents type-check against build output instead of
+    // re-parsing our sources on every compile.
+    "composite": true,
+    "rootDir": "./src",
+    "outDir": "./dist"
+  },
+  "include": ["src/**/*"]
+}

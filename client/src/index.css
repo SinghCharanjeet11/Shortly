@@ -1,0 +1,196 @@
+@import 'tailwindcss';
+
+/*
+ * Fonts: Raleway for headings, Open Sans for body text.
+ *
+ * Self-hosted via @fontsource rather than linked from the Google Fonts CDN.
+ * Three reasons, in order:
+ *
+ *   1. Privacy. A CDN <link> sends every visitor's IP to Google on page load —
+ *      which sits badly next to an app that goes out of its way to hash IPs
+ *      before storing them, and has been ruled a GDPR violation in Germany.
+ *   2. Reliability. No third-party request means no third-party outage, and the
+ *      app renders correctly offline.
+ *   3. Speed. One fewer DNS lookup, TLS handshake and round trip on first paint.
+ *
+ * The `-Variable` packages ship a single file covering every weight, so we are
+ * not downloading four static weights per family.
+ */
+@import '@fontsource-variable/raleway';
+@import '@fontsource-variable/open-sans';
+
+/*
+ * Nofex, Purgatory and ID Grotesk. Not available through any package registry,
+ * so they are declared as local @font-face rules — see fonts.css for the files
+ * to add. Raleway and Open Sans above remain as the fallback stack, so the app
+ * renders correctly whether or not those files are present.
+ */
+@import './fonts.css';
+
+/*
+ * Tailwind v4 configures the theme in CSS, not a JS config file.
+ * `@theme` tokens become both CSS variables and utility classes.
+ */
+@theme {
+  /*
+   * Brand palette — deep forest green, taken from the design reference in
+   * `assets/reference/`.
+   *
+   * The scale runs light-to-dark like any other, but the *usable* range is
+   * narrow on purpose: this design puts green on cream, so almost everything
+   * interactive lands on 600 or 700 and the pale steps are surfaces only.
+   *
+   * Verified (white text unless stated):
+   *   brand-700  7.64:1  AAA  primary buttons
+   *   brand-600  6.23:1  AA   hover, links, focus ring
+   *   brand-100 14.56:1  AAA  with ink text — result panel, badge
+   */
+  --color-brand-50: #f1f6ee;
+  --color-brand-100: #e7f0e3;
+  --color-brand-300: #b9d4b0;
+  --color-brand-500: #5c8c67;
+  --color-brand-600: #3a6b45;
+  --color-brand-700: #2f5d3a;
+
+  /*
+   * Surface colours.
+   *
+   * The page is warm off-white rather than pure white, and cards sit on it in
+   * actual white. That inversion is what gives the reference its softness —
+   * white-on-white would need borders everywhere to separate anything.
+   */
+  --color-canvas: #f7f5ef;
+  --color-surface: #ffffff;
+
+  /* Ink, and a muted grey that clears 4.5:1 on the cream canvas — the obvious
+     slate-500 lands at 4.43:1 and just misses. */
+  --color-ink: #1a1d1a;
+  --color-muted: #5c6670;
+
+  /*
+   * Pastel tiles for the feature icons. Each is a background for dark text and
+   * an icon, never for white, and all four clear 13:1 with ink.
+   */
+  --color-tile-sage: #e3ede0;
+  --color-tile-amber: #faebc8;
+  --color-tile-peach: #fbe3d8;
+  --color-tile-mint: #ddf0da;
+
+  /*
+   * Body text. The system stack stays as a fallback so text renders in a sane
+   * face during the brief moment before the webfont loads, rather than in a
+   * serif default.
+   */
+  --font-sans:
+    'Open Sans Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto,
+    'Helvetica Neue', Arial, sans-serif;
+
+  /*
+   * Headings — Nofex, falling back to Raleway.
+   *
+   * Exposed as a theme token, so `font-heading` is available as a utility
+   * anywhere a non-heading element needs the display face.
+   */
+  --font-heading:
+    'Nofex', 'Raleway Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto,
+    sans-serif;
+
+  /*
+   * The wordmark — Purgatory. Used by exactly one element (the "Shortly" logo
+   * in the header), which is why it is a separate token rather than folded into
+   * the heading face: a display font chosen for a logo rarely reads well at
+   * paragraph sizes, and keeping them distinct stops it spreading.
+   */
+  --font-logo:
+    'Purgatory', 'Raleway Variable', ui-sans-serif, system-ui, 'Segoe UI', Roboto, sans-serif;
+
+  /*
+   * Subtext — ID Grotesk. The descriptive line that sits directly beneath a
+   * heading, distinct from both the heading above it and ordinary body copy.
+   */
+  --font-subtext:
+    'ID Grotesk', 'Open Sans Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto,
+    sans-serif;
+
+  --font-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+}
+
+/*
+ * Dark mode driven by a class on <html> rather than the media query alone, so a
+ * user can override their OS preference. The inline script in index.html applies
+ * it before first paint to avoid a flash of the wrong theme.
+ */
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  /* Respect users who have asked for reduced motion — this is an accessibility
+     requirement, not a preference. */
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+
+  body {
+    /* Warm cream, not white — see the surface note in @theme. */
+    @apply bg-canvas text-ink antialiased dark:bg-slate-950 dark:text-slate-100;
+    font-family: var(--font-sans);
+  }
+
+  /*
+   * Every heading takes Raleway automatically.
+   *
+   * Applied as a base rule on the elements rather than a class on each one, so
+   * a new page cannot forget it and drift out of the type system. Anything that
+   * needs the display face without being a heading can still use the
+   * `font-heading` utility.
+   *
+   * Raleway is a touch wide at display sizes; the slight negative tracking
+   * keeps large headings from looking loose.
+   */
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: var(--font-heading);
+    letter-spacing: -0.015em;
+  }
+
+  /*
+   * The line directly beneath a heading takes ID Grotesk.
+   *
+   * Targeted with the adjacent-sibling selector rather than a class, so it
+   * applies wherever the heading/subtext pattern already exists — no page has
+   * to remember to opt in, and none can drift out of the type system. The
+   * `:where()` wrapper keeps specificity at zero, so any explicit font utility
+   * on the element still wins.
+   */
+  :where(h1, h2, h3, h4, h5, h6) + :where(p) {
+    font-family: var(--font-subtext);
+  }
+
+  /*
+   * A single visible focus style everywhere. Removing outlines without a
+   * replacement makes an app unusable by keyboard.
+   *
+   * brand-600, not brand-500: WCAG 1.4.11 requires a focus indicator to reach
+   * 3:1 against its surroundings, and brand-500 on white manages only 2.78:1.
+   * The darker step clears it at 6.32:1.
+   */
+  :focus-visible {
+    @apply outline-brand-600 dark:outline-brand-300 outline-2 outline-offset-2;
+  }
+}
