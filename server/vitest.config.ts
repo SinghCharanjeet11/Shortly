@@ -80,10 +80,19 @@ export default defineConfig({
        * disabled, and a disabled threshold protects nothing.
        */
       thresholds: {
-        lines: 20,
-        functions: 16,
-        branches: 25,
-        statements: 20,
+        /**
+         * Ratcheted after the metrics and security suites landed.
+         *
+         * Measured 21.22 lines / 18.35 functions / 26.71 branches / 22.05
+         * statements, so each sits just below its actual. Leaving them at the
+         * old 20/16/25/20 would have meant new tests raised real coverage while
+         * the gate stayed where it was — and a gate with slack in it stops being
+         * a gate. Raise these whenever coverage genuinely improves.
+         */
+        lines: 21,
+        functions: 18,
+        branches: 26,
+        statements: 21,
 
         /**
          * The modules that must not regress, whatever the global average does.
@@ -99,6 +108,47 @@ export default defineConfig({
           branches: 70,
           statements: 90,
         },
+
+        /**
+         * The CORS allowlist and the CSP.
+         *
+         * Nothing about this file fails loudly when it regresses: widen the
+         * allowlist or drop a directive and every test still passes, the app
+         * still works, and the only evidence is a header nobody reads. A
+         * per-file gate is the one thing that notices.
+         */
+        'src/middleware/security.ts': {
+          lines: 95,
+          functions: 95,
+          branches: 70,
+          statements: 95,
+        },
+
+        /**
+         * The route-label cardinality guard lives here.
+         *
+         * If `routeLabel` ever regresses to using a raw path, the tests that
+         * catch it are in metrics.test.ts — and this threshold is what stops
+         * someone deleting them to make a change go green.
+         */
+        'src/common/metrics.ts': {
+          lines: 70,
+          functions: 75,
+          branches: 70,
+          statements: 70,
+        },
+
+        /**
+         * Deliberately NOT gated per file: `middleware/idempotency.ts`.
+         *
+         * It reads 0% here, exactly like the controllers and repositories,
+         * because its whole behaviour is Redis round trips and it is covered by
+         * the five integration tests in `idempotency.test.ts` instead. A unit
+         * test would have to mock `SET NX` — asserting that we call the method
+         * we think we call, which is not the same as proving two concurrent
+         * retries produce one link. A threshold here would only invite mocks
+         * that prove nothing.
+         */
       },
     },
   },
