@@ -3,8 +3,13 @@
 A production-grade URL shortener with click analytics, authentication, and a pluggable
 short-code engine.
 
-> **Status:** Phase 0 (foundation) complete. See [`docs/WORKFLOW.md`](docs/WORKFLOW.md) for the
-> full architecture, the 10-phase build plan, and the reasoning behind every technical choice.
+> **Status:** feature-complete and running locally under Docker Compose; not yet deployed to a
+> public URL.
+>
+> - [`docs/DESIGN.md`](docs/DESIGN.md) — the system-design document: capacity math, the trade-off
+>   behind each decision, known limitations, and what changes at 100x. **Start here.**
+> - [`docs/WORKFLOW.md`](docs/WORKFLOW.md) — the original plan and the 10-phase build order.
+> - [`docs/PHASE-10.md`](docs/PHASE-10.md) — containerisation and deployment notes.
 
 ---
 
@@ -36,8 +41,11 @@ ratio. Every significant decision follows from that one fact.
 | Cache/Queue | Redis 7 + BullMQ                                  |
 | Validation  | Zod 4                                             |
 | Logging     | Pino (structured JSON)                            |
-| Frontend    | React + Vite + Tailwind _(Phase 8)_               |
-| Testing     | Vitest + Supertest + Playwright _(Phase 9)_       |
+| Metrics     | Prometheus (`prom-client`) at `/metrics`          |
+| Security    | Helmet + CORS, CSP on the API and the SPA         |
+| Frontend    | React 19 + Vite + Tailwind + TanStack Query       |
+| Testing     | Vitest + Supertest + Playwright                   |
+| Container   | Docker + Compose, GitHub Actions CI               |
 
 ---
 
@@ -115,9 +123,18 @@ Shortly/
 │     ├─ common/logger.ts   structured logging with secret redaction
 │     ├─ app.ts             middleware + route assembly (no listen)
 │     └─ server.ts          port binding + graceful shutdown
-├─ client/            # React frontend (Phase 8)
-├─ docs/WORKFLOW.md   # architecture, capacity math, build phases
-└─ docker-compose.yml # Postgres + Redis
+│     ├─ middleware/       auth, validation, rate limits, security headers,
+│     │                    idempotency keys
+│     ├─ modules/          urls, redirect, auth, analytics, apiKeys, admin
+│     └─ workers/          the analytics worker — its own process
+├─ client/            # React 19 SPA: landing, auth, dashboard, analytics
+├─ e2e/               # Playwright journeys against the real stack
+├─ docs/
+│  ├─ DESIGN.md       # capacity math, trade-offs, limitations, 100x plan
+│  ├─ WORKFLOW.md     # the original plan and build order
+│  └─ PHASE-10.md     # containerisation and deployment
+├─ docker-compose.yml      # Postgres + Redis for development
+└─ docker-compose.prod.yml # the full stack: postgres, redis, api, worker, client
 ```
 
 **Why `app.ts` and `server.ts` are separate:** `app.ts` exports the assembled Express app without

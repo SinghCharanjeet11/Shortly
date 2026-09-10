@@ -22,6 +22,7 @@
 import { Queue } from 'bullmq';
 import { redis } from '../redis/client.js';
 import { logger } from '../common/logger.js';
+import { setClickQueueDepthProvider } from '../common/metrics.js';
 
 /**
  * Queue name and Redis key prefix.
@@ -79,6 +80,21 @@ export const clickQueue = new Queue<ClickJobData>(CLICK_QUEUE_NAME, {
     removeOnFail: 1000,
   },
 });
+
+/**
+ * Exposes queue depth to Prometheus.
+ *
+ * Registered as a provider rather than imported by the metrics module, so the
+ * dependency points one way: the queue knows about metrics, metrics knows
+ * nothing about BullMQ. Error handling and the scrape-time semantics live with
+ * the gauge itself — see `common/metrics.ts`.
+ *
+ * The four states are chosen to be individually actionable. A rising `waiting`
+ * count means the worker is behind; a rising `failed` count means it is running
+ * and rejecting work. Those are different incidents with different fixes, and a
+ * single total would hide both.
+ */
+setClickQueueDepthProvider(() => clickQueue.getJobCounts('waiting', 'active', 'delayed', 'failed'));
 
 /**
  * Enqueues a click. **Never await this on the redirect path.**

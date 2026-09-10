@@ -23,3 +23,4 @@ export * from './schemas/url.schema.js';
 export * from './schemas/analytics.schema.js';
 export * from './schemas/apiKey.schema.js';
 export * from './schemas/qr.schema.js';
+export * from './schemas/admin.schema.js';

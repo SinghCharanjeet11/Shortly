@@ -197,6 +197,41 @@ export class ConflictError extends AppError {
   }
 }
 
+/**
+ * The same `Idempotency-Key` is already being processed.
+ *
+ * 409 rather than 202 or a silent wait: the honest answer is "your first attempt
+ * is still running, ask again shortly". Holding the second request open until
+ * the first finishes would tie up a connection and turn one slow request into
+ * two.
+ */
+export class IdempotentRequestInProgressError extends AppError {
+  readonly statusCode = 409;
+  readonly code = ERROR_CODES.IDEMPOTENT_REQUEST_IN_PROGRESS;
+
+  constructor() {
+    super('A request with this Idempotency-Key is already in progress. Retry shortly.');
+  }
+}
+
+/**
+ * An `Idempotency-Key` was reused with a different request body.
+ *
+ * 422, following the IETF idempotency-key draft. Neither available behaviour is
+ * acceptable, which is why this must be an error rather than a choice: replaying
+ * the stored response would hand back a link for the wrong destination, and
+ * honouring the new body would silently void the guarantee the key exists to
+ * provide.
+ */
+export class IdempotencyKeyReusedError extends AppError {
+  readonly statusCode = 422;
+  readonly code = ERROR_CODES.IDEMPOTENCY_KEY_REUSED;
+
+  constructor() {
+    super('This Idempotency-Key was already used with a different request body.');
+  }
+}
+
 export class AliasTakenError extends AppError {
   readonly statusCode = 409;
   readonly code = ERROR_CODES.ALIAS_TAKEN;

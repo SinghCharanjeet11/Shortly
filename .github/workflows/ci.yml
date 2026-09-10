@@ -38,6 +38,18 @@ jobs:
       # the lockfile is stale, which is what CI should do.
       - run: npm ci
 
+      # Must precede lint, and the failure it prevents is thoroughly confusing.
+      #
+      # `packages/shared` publishes its types from `dist/`, which is gitignored
+      # build output — so on a cold checkout the package resolves to nothing.
+      # ESLint's type-aware rules then see every imported Zod schema as an
+      # unresolved type and report ~136 `no-unsafe-call` / `no-unsafe-member-access`
+      # errors that point at perfectly correct code. Typecheck would survive on its
+      # own, because `tsc -b` builds the reference graph itself, but lint runs first
+      # and takes the job down before it gets there.
+      - name: Build shared package
+        run: npx tsc -b packages/shared
+
       - name: Lint
         run: npm run lint
 
@@ -62,6 +74,13 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
       - run: npm ci
+
+      # Same requirement as the static job, different symptom: without it Vitest
+      # cannot resolve the package at all and every server test file dies with
+      # "Failed to resolve entry for package @shortly/shared" before a single
+      # assertion runs.
+      - name: Build shared package
+        run: npx tsc -b packages/shared
 
       # Pure logic — no database, no Redis, no network.
       - name: Unit tests with coverage

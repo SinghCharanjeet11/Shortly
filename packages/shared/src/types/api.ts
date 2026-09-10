@@ -39,6 +39,24 @@ export const ERROR_CODES = {
   URL_DISABLED: 'URL_DISABLED',
   CLICK_LIMIT_REACHED: 'CLICK_LIMIT_REACHED',
 
+  // --- 409 / 422 (idempotency) -------------------------------------------
+  /**
+   * The same `Idempotency-Key` is currently in flight.
+   *
+   * A retry is the correct response, which is why this is 409 rather than an
+   * error: the first attempt may still succeed, and duplicating the work is
+   * exactly what the key exists to prevent.
+   */
+  IDEMPOTENT_REQUEST_IN_PROGRESS: 'IDEMPOTENT_REQUEST_IN_PROGRESS',
+  /**
+   * An `Idempotency-Key` was reused with a *different* request body.
+   *
+   * Always a client bug, and never safe to guess at: replaying the first
+   * response would return a link for the wrong destination, while processing
+   * the new body would defeat the guarantee the key was meant to provide.
+   */
+  IDEMPOTENCY_KEY_REUSED: 'IDEMPOTENCY_KEY_REUSED',
+
   // --- 429 / 5xx ---------------------------------------------------------
   RATE_LIMITED: 'RATE_LIMITED',
   INTERNAL_ERROR: 'INTERNAL_ERROR',

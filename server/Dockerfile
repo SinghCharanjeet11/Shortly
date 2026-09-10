@@ -120,18 +120,47 @@ COPY server/prisma ./server/prisma
 # the image.
 #
 # What is pruned and why: `@prisma/client@7` declares the `prisma` CLI as a
-# *production* dependency, so `--omit=dev` cannot remove it — and the CLI drags
-# in Prisma Studio (~43 MB) and the local dev-database provisioner (~19 MB).
-# Neither is reachable from a running API; Studio is a GUI.
+# *production* dependency, so `--omit=dev` cannot remove it. The CLI is the root
+# of almost all the weight in this image, and none of it is reachable from a
+# running API:
+#
+#   prisma + @prisma/config    the CLI itself, and its config loader
+#   effect (34 MB)             pulled in by @prisma/config
+#   react + react-dom (7 MB)   Prisma Studio is a React app
+#   elkjs, es-toolkit (25 MB)  Studio's graph layout and utilities
+#   @electric-sql (26 MB)      the local dev-database provisioner
+#   typescript (24 MB)         declared by @prisma/client for *generating* the
+#                              client; the generated output is plain JavaScript
+#
+# Migrations do not need any of it either — they run from the separate `migrate`
+# stage above, which is built from `builder` and keeps the complete CLI. That
+# split is what makes this prune safe: nothing in the long-lived container ever
+# shells out to `prisma`.
+#
+# Together this removes ~180 MB, taking the image from ~857 MB to ~660 MB.
 #
 # The query engine is deliberately NOT pruned. We connect through the PrismaPg
 # driver adapter, which does not use it, but the margin between "unused" and
 # "unused until some code path touches it" is not worth ~28 MB.
 #
-# Verified after every change by running the container against a real database.
+# Verified after every change by running the container against a real database
+# and exercising an actual Prisma read *and* write — a container that merely
+# starts proves nothing, because Prisma resolves lazily and a missing module
+# would not surface until the first query.
 RUN npm pkg delete scripts.prepare scripts.postinstall \
   && npm ci --omit=dev --workspace @shortly/server --include-workspace-root \
-  && rm -rf node_modules/@prisma/studio-core node_modules/@prisma/dev \
+  && rm -rf \
+    node_modules/@prisma/studio-core \
+    node_modules/@prisma/dev \
+    node_modules/prisma \
+    node_modules/@prisma/config \
+    node_modules/effect \
+    node_modules/@electric-sql \
+    node_modules/elkjs \
+    node_modules/es-toolkit \
+    node_modules/react-dom \
+    node_modules/react \
+    node_modules/typescript \
   && npm cache clean --force
 
 # Compiled JavaScript from the builder. The TypeScript sources never enter this

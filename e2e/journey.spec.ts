@@ -26,10 +26,16 @@ test.describe('anonymous visitor', () => {
   test('shortens a link from the landing page', async ({ page }) => {
     await page.goto('/');
 
-    await expect(page.getByRole('heading', { name: /Shorten any link/i })).toBeVisible();
+    /**
+     * Matched loosely on purpose. The `<h1>` is broken up by a coloured span and
+     * a `<br>` — "Shorten **links.** / Share anywhere." — so an exact string
+     * would depend on how the accessible name joins those fragments, which is a
+     * detail of the markup rather than of the product.
+     */
+    await expect(page.getByRole('heading', { level: 1, name: /Shorten/i })).toBeVisible();
 
     await page.getByLabel('Destination URL').fill('https://example.com/e2e-anonymous');
-    await page.getByRole('button', { name: 'Shorten' }).click();
+    await page.getByRole('button', { name: 'Shorten URL' }).click();
 
     // The result card appears with a working short link.
     const shortLink = page.locator('a[href*="localhost:4000/"]').first();
@@ -45,7 +51,7 @@ test.describe('anonymous visitor', () => {
 
     // The SSRF guard, surfaced through the whole stack to the user.
     await page.getByLabel('Destination URL').fill('http://169.254.169.254/latest/meta-data/');
-    await page.getByRole('button', { name: 'Shorten' }).click();
+    await page.getByRole('button', { name: 'Shorten URL' }).click();
 
     await expect(page.getByRole('alert')).toBeVisible();
   });

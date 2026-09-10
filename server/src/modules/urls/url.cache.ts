@@ -21,6 +21,7 @@ import type { Url } from '../../generated/prisma/client.js';
 import { redis, withRedisFallback } from '../../redis/client.js';
 import { CACHE_MISS_SENTINEL, redisKeys } from '../../redis/keys.js';
 import { env } from '../../config/env.js';
+import { redirectCacheOutcome } from '../../common/metrics.js';
 
 /**
  * The fields the redirect path actually needs.
@@ -72,14 +73,34 @@ export const urlCache = {
       'urlCache.get',
     );
 
-    if (raw === null) return { status: 'miss' };
-    if (raw === CACHE_MISS_SENTINEL) return { status: 'negative' };
+    /**
+     * Instrumented here rather than at the call site, because this is the one
+     * choke point every lookup passes through. The hit rate is the number that
+     * says whether this whole layer is earning its complexity, and a rate that
+     * silently falls to zero — a mistyped key, a TTL of 0 — produces no error
+     * anywhere. It is only ever visible as a metric.
+     */
+    if (raw === null) {
+      redirectCacheOutcome.inc({ outcome: 'miss' });
+      return { status: 'miss' };
+    }
+    if (raw === CACHE_MISS_SENTINEL) {
+      redirectCacheOutcome.inc({ outcome: 'negative_hit' });
+      return { status: 'negative' };
+    }
 
     try {
-      return { status: 'hit', url: JSON.parse(raw) as CachedUrl };
+      const url = JSON.parse(raw) as CachedUrl;
+      redirectCacheOutcome.inc({ outcome: 'hit' });
+      return { status: 'hit', url };
     } catch {
       // A corrupt or stale-shaped entry must not break the redirect. Treating it
       // as a miss makes the request fall through to Postgres and re-cache.
+      //
+      // Counted separately from an ordinary miss: this one means a *bug* — a
+      // changed cached shape that should have been a key-version bump — and
+      // averaging it into the miss rate would hide it completely.
+      redirectCacheOutcome.inc({ outcome: 'corrupt' });
       return { status: 'miss' };
     }
   },

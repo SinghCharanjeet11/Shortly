@@ -8,6 +8,9 @@
  */
 
 import type {
+  AdminListUrlsQuery,
+  AdminStatsResponse,
+  AdminUrlResponse,
   AnalyticsOverview,
   ApiKeyCreated,
   ApiKeyResponse,
@@ -122,4 +125,35 @@ export const publicApi = {
       body: { password },
       absolute: true,
     }),
+};
+
+// ---------------------------------------------------------------------------
+// Admin
+// ---------------------------------------------------------------------------
+
+/** An admin link listing, with its pagination metadata. */
+export interface PaginatedAdminUrls {
+  items: AdminUrlResponse[];
+  meta: PaginationMeta;
+}
+
+/**
+ * Every call here requires the ADMIN role and a real session — the server
+ * rejects API keys on these routes. A non-admin receives 403, which the page
+ * surfaces rather than hides: silently rendering an empty dashboard would look
+ * like a bug rather than a permission boundary.
+ */
+export const adminApi = {
+  stats: () => api.get<AdminStatsResponse>('/admin/stats'),
+
+  listUrls: async (query: Partial<AdminListUrlsQuery> = {}): Promise<PaginatedAdminUrls> => {
+    const result = await api.list<AdminUrlResponse[]>(`/admin/urls${buildQuery(query)}`);
+    return { items: result.data, meta: result.meta! };
+  },
+
+  ban: (id: string, reason: string) =>
+    api.post<AdminUrlResponse>(`/admin/urls/${id}/ban`, { reason }),
+
+  unban: (id: string, reason: string) =>
+    api.post<AdminUrlResponse>(`/admin/urls/${id}/unban`, { reason }),
 };

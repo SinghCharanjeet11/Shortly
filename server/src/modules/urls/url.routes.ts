@@ -18,6 +18,7 @@ import {
 import { validate } from '../../middleware/validate.js';
 import { authenticate } from '../../middleware/authenticate.js';
 import { rateLimit } from '../../middleware/rateLimit.js';
+import { idempotency } from '../../middleware/idempotency.js';
 import { urlController } from './url.controller.js';
 
 export const urlRoutes = Router();
@@ -38,6 +39,16 @@ urlRoutes.post(
   validate(createUrlSchema, 'body'),
   authenticate({ optional: true }),
   rateLimit('create'),
+  /**
+   * `Idempotency-Key` support, and its position in the chain is deliberate.
+   *
+   * After `validate`, so a malformed body is rejected before a key is claimed —
+   * otherwise a client burns its key on a request that could never succeed.
+   * After `authenticate`, so the stored record is scoped to the caller's
+   * identity rather than shared across everyone. After `rateLimit`, so a retry
+   * storm cannot be laundered into unlimited work by varying the key.
+   */
+  idempotency(),
   urlController.create,
 );
 
@@ -51,6 +62,13 @@ urlRoutes.post(
   validate(bulkCreateUrlSchema, 'body'),
   authenticate({ optional: true }),
   rateLimit('create'),
+  /**
+   * Bulk create benefits from this more than the single case, not less: a
+   * timed-out retry of 100 links would otherwise produce up to 100 duplicates,
+   * and the partial-success response shape makes reconciling them by hand
+   * genuinely unpleasant.
+   */
+  idempotency(),
   urlController.createBulk,
 );
 

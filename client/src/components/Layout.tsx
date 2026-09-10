@@ -96,6 +96,17 @@ export function Layout() {
                 <NavLink to="/settings" className={navLinkClass}>
                   API keys
                 </NavLink>
+                {/*
+                  Shown only to admins — hiding it from everyone else keeps the
+                  nav honest rather than advertising a link that would bounce
+                  them straight back. The access decision itself is the server's;
+                  this is presentation.
+                */}
+                {user.role === 'ADMIN' && (
+                  <NavLink to="/admin" className={navLinkClass}>
+                    Admin
+                  </NavLink>
+                )}
               </>
             ) : (
               <>

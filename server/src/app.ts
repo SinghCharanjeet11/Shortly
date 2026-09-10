@@ -33,6 +33,7 @@ import { env } from './config/env.js';
 import { checkDatabaseConnection } from './db/prisma.js';
 import { checkRedisConnection } from './redis/client.js';
 import { requestContext } from './middleware/requestContext.js';
+import { metricsMiddleware, metricsRegistry } from './common/metrics.js';
 import { corsPolicy, docsSecurityHeaders, securityHeaders } from './middleware/security.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { apiRouter } from './routes/index.js';
@@ -70,6 +71,16 @@ export function createApp(): Express {
    * fails the real request that follows.
    */
   app.use(corsPolicy());
+
+  /**
+   * Timing starts here, before the body parser and every route.
+   *
+   * Measuring from further in would quietly exclude the work that most often
+   * causes latency — a request held up by the rate limiter, or one rejected
+   * during body parsing, still consumed real time. A metric that only covers
+   * the happy path describes a system nobody is running.
+   */
+  app.use(metricsMiddleware);
 
   // --- 4. Body parsing ----------------------------------------------------
   // The size limit is a denial-of-service control. Our largest legitimate
@@ -129,6 +140,24 @@ export function createApp(): Express {
       status: allHealthy ? 'ready' : 'degraded',
       checks,
     });
+  });
+
+  /**
+   * Prometheus scrape endpoint.
+   *
+   * Sits with the other operational routes, ahead of the redirect catch-all, and
+   * `metrics` is in `RESERVED_SHORT_CODES` so no alias can ever shadow it.
+   *
+   * Deliberately unauthenticated, like `/health` and `/ready`. A scraper is
+   * infrastructure, not a user, and the usual arrangement is to keep this port
+   * or path off the public internet at the ingress rather than to hand every
+   * Prometheus instance a credential. Nothing here is sensitive on its own —
+   * counts and latencies, no URLs, no identifiers — but it does disclose traffic
+   * volume, so exposing it publicly is a choice to make deliberately.
+   */
+  app.get('/metrics', async (_req: Request, res: Response) => {
+    res.set('Content-Type', metricsRegistry.contentType);
+    res.send(await metricsRegistry.metrics());
   });
 
   // --- 6. API -------------------------------------------------------------

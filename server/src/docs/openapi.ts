@@ -14,8 +14,10 @@
 import { createDocument } from 'zod-openapi';
 import { z } from 'zod';
 import {
+  adminListUrlsQuerySchema,
   analyticsQuerySchema,
   authResponseSchema,
+  banUrlSchema,
   createApiKeySchema,
   createUrlSchema,
   listUrlsQuerySchema,
@@ -213,16 +215,36 @@ export const openApiDocument = createDocument({
           'Works with or without authentication. An authenticated link is owned ' +
           'by the caller; an anonymous one has no owner and cannot be managed ' +
           'later. Destinations are validated against SSRF — private, loopback ' +
-          'and cloud-metadata addresses are rejected, including via DNS.',
+          'and cloud-metadata addresses are rejected, including via DNS.\n\n' +
+          '**Idempotency.** Send an `Idempotency-Key` header to make a retry safe: ' +
+          'a repeat of the same key with the same body replays the original ' +
+          'response (marked `Idempotent-Replay: true`) instead of creating a ' +
+          'second link. Records last 24 hours and are scoped to the caller. ' +
+          'Reusing a key with a *different* body is a 422 — replaying would ' +
+          'return a link for the wrong destination. Failed attempts are not ' +
+          'stored, so a corrected retry succeeds.',
         security: [{ bearerAuth: [] }, { apiKeyAuth: [] }, {}],
+        requestParams: {
+          header: z.object({
+            'idempotency-key': z
+              .string()
+              .min(8)
+              .max(255)
+              .optional()
+              .describe('Client-generated key that makes a retry of this request safe'),
+          }),
+        },
         requestBody: { content: { 'application/json': { schema: createUrlSchema } } },
         responses: {
           '201': {
             description: 'Link created',
             content: { 'application/json': { schema: ok(urlResponseSchema) } },
           },
-          '400': errorResponse('Invalid or blocked destination URL'),
-          '409': errorResponse('Alias taken or reserved'),
+          '400': errorResponse(
+            'Invalid or blocked destination URL, or a malformed idempotency key',
+          ),
+          '409': errorResponse('Alias taken or reserved, or the same key is still in flight'),
+          '422': errorResponse('Idempotency key reused with a different body'),
           '429': errorResponse('Rate limited — 10/hour anonymous, 100/hour authenticated'),
         },
       },
@@ -420,6 +442,75 @@ export const openApiDocument = createDocument({
         responses: {
           '204': { description: 'Revoked' },
           '404': errorResponse('No such key, or not yours'),
+        },
+      },
+    },
+
+    // --- Admin ------------------------------------------------------------
+    '/admin/stats': {
+      get: {
+        tags: ['Admin'],
+        summary: 'System-wide counters',
+        description:
+          'Requires the ADMIN role. Rejects API keys: platform moderation should ' +
+          'not be reachable by a long-lived credential pasted into a script.',
+        security: [{ bearerAuth: [] }],
+        responses: {
+          '200': { description: 'Counters for users, links and clicks' },
+          '401': errorResponse('Requires a session, not an API key'),
+          '403': errorResponse('Authenticated, but not an admin'),
+        },
+      },
+    },
+
+    '/admin/urls': {
+      get: {
+        tags: ['Admin'],
+        summary: 'Every link on the platform',
+        description:
+          'Unscoped by owner, including anonymous links — which is where most abuse ' +
+          'lives and which no user dashboard can see. `search` matches the ' +
+          'destination as well as the code, because a report names a domain.',
+        security: [{ bearerAuth: [] }],
+        requestParams: { query: adminListUrlsQuerySchema },
+        responses: {
+          '200': { description: 'Paginated links, each with its owner' },
+          '403': errorResponse('Authenticated, but not an admin'),
+        },
+      },
+    },
+
+    '/admin/urls/{id}/ban': {
+      post: {
+        tags: ['Admin'],
+        summary: 'Disable an abusive link',
+        description:
+          'Flips the link inactive **and** invalidates its cache entry, so the ' +
+          'redirect stops on the next request rather than when the TTL lapses. ' +
+          'Reversible, and the row and its analytics are preserved. The reason is ' +
+          'required and is written to the audit log with the acting admin.',
+        security: [{ bearerAuth: [] }],
+        requestParams: { path: z.object({ id: z.uuid() }) },
+        requestBody: { content: { 'application/json': { schema: banUrlSchema } } },
+        responses: {
+          '200': { description: 'Link banned' },
+          '403': errorResponse('Authenticated, but not an admin'),
+          '404': errorResponse('No such link'),
+        },
+      },
+    },
+
+    '/admin/urls/{id}/unban': {
+      post: {
+        tags: ['Admin'],
+        summary: 'Restore a banned link',
+        security: [{ bearerAuth: [] }],
+        requestParams: { path: z.object({ id: z.uuid() }) },
+        requestBody: { content: { 'application/json': { schema: banUrlSchema } } },
+        responses: {
+          '200': { description: 'Link restored' },
+          '403': errorResponse('Authenticated, but not an admin'),
+          '404': errorResponse('No such link'),
         },
       },
     },

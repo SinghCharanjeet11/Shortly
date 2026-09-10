@@ -24,6 +24,9 @@ const LinkDetail = lazy(() =>
   import('./pages/LinkDetail.js').then((m) => ({ default: m.LinkDetail })),
 );
 
+/** Split for the same reason: only admins ever load it. */
+const Admin = lazy(() => import('./pages/Admin.js').then((m) => ({ default: m.Admin })));
+
 function PageSpinner() {
   return (
     <div className="flex justify-center py-20">
@@ -56,6 +59,34 @@ function ProtectedRoute({ children }: { children: ReactNode }) {
     // than dumping everyone on the dashboard.
     return <Navigate to="/login" state={{ from: location.pathname }} replace />;
   }
+
+  return <>{children}</>;
+}
+
+/**
+ * Gate for the admin console.
+ *
+ * A convenience, **not** a security control. It spares a non-admin a wall of
+ * 403s; the actual boundary is `authorize('ADMIN')` on the server, which does
+ * not consult the client. Anyone can edit their own JavaScript and reach this
+ * route — and would then be refused by the API, which is the point.
+ *
+ * Non-admins are sent to the dashboard rather than the login page: they *are*
+ * signed in, and bouncing them to a login form would suggest otherwise.
+ */
+function RequireAdmin({ children }: { children: ReactNode }) {
+  const { user, isLoading } = useAuth();
+
+  if (isLoading) {
+    return (
+      <div className="flex justify-center py-20">
+        <Spinner className="h-8 w-8 text-slate-400" />
+      </div>
+    );
+  }
+
+  if (!user) return <Navigate to="/login" replace />;
+  if (user.role !== 'ADMIN') return <Navigate to="/dashboard" replace />;
 
   return <>{children}</>;
 }
@@ -93,6 +124,23 @@ export function App() {
             <ProtectedRoute>
               <Settings />
             </ProtectedRoute>
+          }
+        />
+
+        {/*
+          Lazily loaded like LinkDetail: the console is reachable by a small
+          minority of accounts, and there is no reason every visitor should
+          download it. `admin` is in RESERVED_SHORT_CODES, so no alias can
+          shadow this path.
+        */}
+        <Route
+          path="admin"
+          element={
+            <RequireAdmin>
+              <Suspense fallback={<PageSpinner />}>
+                <Admin />
+              </Suspense>
+            </RequireAdmin>
           }
         />
 

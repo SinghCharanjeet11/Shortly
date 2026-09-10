@@ -11,6 +11,7 @@ import { urlRoutes } from '../modules/urls/url.routes.js';
 import { authRoutes } from '../modules/auth/auth.routes.js';
 import { analyticsRoutes } from '../modules/analytics/analytics.routes.js';
 import { apiKeyRoutes } from '../modules/apiKeys/apiKey.routes.js';
+import { adminRoutes } from '../modules/admin/admin.routes.js';
 
 export const apiRouter = Router();
 
@@ -18,3 +19,9 @@ apiRouter.use('/auth', authRoutes);
 apiRouter.use('/urls', urlRoutes);
 apiRouter.use('/analytics', analyticsRoutes);
 apiRouter.use('/keys', apiKeyRoutes);
+
+/**
+ * Platform moderation. Every route inside requires an ADMIN role — see the
+ * router-level guards in `admin.routes.ts`.
+ */
+apiRouter.use('/admin', adminRoutes);
