@@ -124,7 +124,7 @@ export function Input({ label, error, hint, id, className, ...props }: InputProp
         </p>
       )}
       {!error && hint && (
-        <p id={`${inputId ?? ''}-hint`} className="text-sm text-slate-500">
+        <p id={`${inputId ?? ''}-hint`} className="text-sm text-muted dark:text-slate-400">
           {hint}
         </p>
       )}
@@ -207,7 +207,7 @@ export function EmptyState({
   return (
     <div className="py-12 text-center">
       <h3 className="text-lg font-medium">{title}</h3>
-      <p className="mx-auto mt-1 max-w-sm text-sm text-slate-500">{description}</p>
+      <p className="mx-auto mt-1 max-w-sm text-sm text-muted dark:text-slate-400">{description}</p>
       {action && <div className="mt-4">{action}</div>}
     </div>
   );

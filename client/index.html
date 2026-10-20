@@ -9,6 +9,12 @@
       content="Shorten any URL, track every click, and see where your traffic actually comes from."
     />
     <!--
+      Declared explicitly so the browser never falls back to /favicon.ico. No
+      such file exists, so nginx proxies that path to the API, which answers
+      404 — a wasted round trip and a console error on every page load.
+    -->
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <!--
       Set before first paint so a dark-mode user never sees a white flash.
 
       External rather than inline so the CSP in client/security-headers.conf can

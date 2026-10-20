@@ -15,7 +15,7 @@ import { buildUtmUrl, fromDateTimeLocal, UTM_FIELDS, type UtmParams } from '../l
 function StatCard({ label, value }: { label: string; value: number | string }) {
   return (
     <Card>
-      <p className="text-sm text-slate-500">{label}</p>
+      <p className="text-sm text-muted dark:text-slate-400">{label}</p>
       <p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p>
     </Card>
   );
@@ -122,7 +122,7 @@ function CreateLinkForm() {
         <details className="group rounded-xl border border-slate-200 dark:border-slate-800">
           <summary className="cursor-pointer px-4 py-3 text-sm font-medium select-none">
             More options
-            <span className="ml-2 font-normal text-slate-500">
+            <span className="ml-2 font-normal text-muted dark:text-slate-400">
               title, expiry, click limit, password
             </span>
           </summary>
@@ -182,7 +182,7 @@ function CreateLinkForm() {
         <details className="rounded-xl border border-slate-200 dark:border-slate-800">
           <summary className="cursor-pointer px-4 py-3 text-sm font-medium select-none">
             Campaign tracking (UTM)
-            <span className="ml-2 font-normal text-slate-500">
+            <span className="ml-2 font-normal text-muted dark:text-slate-400">
               tag the destination for Google Analytics and similar
             </span>
           </summary>
@@ -202,7 +202,7 @@ function CreateLinkForm() {
               ))}
             </div>
             {hasUtm && (
-              <p className="text-sm break-all text-slate-500">
+              <p className="text-sm break-all text-muted dark:text-slate-400">
                 Destination: <span className="font-mono">{destination}</span>
               </p>
             )}
@@ -246,14 +246,14 @@ function LinkRow({ url }: { url: UrlResponse }) {
           <Badge tone={status.tone}>{status.label}</Badge>
           {url.hasPassword && <Badge tone="neutral">🔒 Protected</Badge>}
         </div>
-        <p className="mt-1 truncate text-sm text-slate-500" title={url.originalUrl}>
+        <p className="mt-1 truncate text-sm text-muted dark:text-slate-400" title={url.originalUrl}>
           {url.title ?? url.originalUrl}
         </p>
       </div>
 
       <div className="text-right">
         <p className="text-lg font-semibold tabular-nums">{url.clickCount}</p>
-        <p className="text-xs text-slate-500">clicks</p>
+        <p className="text-xs text-muted dark:text-slate-400">clicks</p>
       </div>
 
       <div className="flex gap-2">
@@ -301,7 +301,9 @@ export function Dashboard() {
     <div className="space-y-8">
       <div>
         <h1 className="text-2xl font-bold">Dashboard</h1>
-        <p className="text-sm text-slate-500">Your links and how they are performing.</p>
+        <p className="text-sm text-muted dark:text-slate-400">
+          Your links and how they are performing.
+        </p>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-4">
@@ -357,7 +359,7 @@ export function Dashboard() {
 
             {links.data.meta.totalPages > 1 && (
               <div className="mt-4 flex items-center justify-between border-t border-slate-200 pt-4 dark:border-slate-800">
-                <p className="text-sm text-slate-500">
+                <p className="text-sm text-muted dark:text-slate-400">
                   Page {links.data.meta.page} of {links.data.meta.totalPages} ·{' '}
                   {links.data.meta.total} links
                 </p>

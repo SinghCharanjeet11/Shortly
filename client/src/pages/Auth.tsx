@@ -77,7 +77,7 @@ export function AuthPage({ mode }: AuthPageProps) {
           <h1 className="text-2xl font-bold">
             {isRegister ? 'Create an account' : 'Welcome back'}
           </h1>
-          <p className="text-sm text-slate-500">
+          <p className="text-sm text-muted dark:text-slate-400">
             {isRegister ? 'Save your links and see who clicks them.' : 'Sign in to your dashboard.'}
           </p>
         </div>

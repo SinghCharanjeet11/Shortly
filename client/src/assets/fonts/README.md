@@ -9,7 +9,10 @@ references them by name:
 | `Purgatory.woff2` | The "Shortly" wordmark in the header |
 | `IDGrotesk.woff2` | The descriptive line under a heading |
 
-Until they exist the app falls back to Raleway and Open Sans, so nothing breaks.
+Then uncomment the three `@font-face` rules in `src/fonts.css` — they are
+disabled until the files exist, because active rules pointing at missing files
+make every page request three fonts that 404. Until then the app uses Raleway
+and Open Sans.
 
 Have `.ttf` / `.otf` instead? Convert and subset to Latin first:
 

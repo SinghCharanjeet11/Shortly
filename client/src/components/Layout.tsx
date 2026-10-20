@@ -167,7 +167,7 @@ export function Layout() {
         <Outlet />
       </main>
 
-      <footer className="py-8 text-center text-sm text-muted dark:text-slate-500">
+      <footer className="py-8 text-center text-sm text-muted dark:text-slate-400">
         Shortly — short links with real analytics.
       </footer>
     </div>

@@ -48,7 +48,7 @@ function Breakdown({ title, items }: { title: string; items: BreakdownItem[] }) 
     <Card>
       <h3 className="mb-3 font-semibold">{title}</h3>
       {items.length === 0 ? (
-        <p className="py-4 text-sm text-slate-500">No data yet.</p>
+        <p className="py-4 text-sm text-muted dark:text-slate-400">No data yet.</p>
       ) : (
         <ul className="space-y-2">
           {items.slice(0, 6).map((item) => (
@@ -57,7 +57,7 @@ function Breakdown({ title, items }: { title: string; items: BreakdownItem[] }) 
                 <span className="truncate" title={item.label}>
                   {item.label}
                 </span>
-                <span className="text-slate-500 tabular-nums">
+                <span className="text-muted dark:text-slate-400 tabular-nums">
                   {item.count} ({item.percentage}%)
                 </span>
               </div>
@@ -356,7 +356,7 @@ export function LinkDetail() {
   return (
     <div className="space-y-6">
       <div>
-        <Link to="/dashboard" className="text-sm text-slate-500 hover:underline">
+        <Link to="/dashboard" className="text-sm text-muted dark:text-slate-400 hover:underline">
           ← Back to dashboard
         </Link>
       </div>
@@ -378,11 +378,14 @@ export function LinkDetail() {
               </Badge>
               {url.hasPassword && <Badge tone="neutral">🔒 Protected</Badge>}
             </div>
-            <p className="mt-1 truncate text-sm text-slate-500" title={url.originalUrl}>
+            <p
+              className="mt-1 truncate text-sm text-muted dark:text-slate-400"
+              title={url.originalUrl}
+            >
               → {url.originalUrl}
             </p>
             {url.expiresAt && (
-              <p className="mt-1 text-sm text-slate-500">
+              <p className="mt-1 text-sm text-muted dark:text-slate-400">
                 Expires {new Date(url.expiresAt).toLocaleString()}
               </p>
             )}
@@ -443,7 +446,7 @@ export function LinkDetail() {
       />
 
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm text-slate-500">Range:</span>
+        <span className="text-sm text-muted dark:text-slate-400">Range:</span>
         {RANGES.map((option) => (
           <button
             key={option.value}
@@ -474,17 +477,17 @@ export function LinkDetail() {
         <>
           <div className="grid gap-4 sm:grid-cols-3">
             <Card>
-              <p className="text-sm text-slate-500">Clicks</p>
+              <p className="text-sm text-muted dark:text-slate-400">Clicks</p>
               <p className="mt-1 text-2xl font-semibold tabular-nums">{stats.data.totalClicks}</p>
             </Card>
             <Card>
-              <p className="text-sm text-slate-500">Unique visitors</p>
+              <p className="text-sm text-muted dark:text-slate-400">Unique visitors</p>
               <p className="mt-1 text-2xl font-semibold tabular-nums">
                 {stats.data.uniqueVisitors}
               </p>
             </Card>
             <Card>
-              <p className="text-sm text-slate-500">Bot clicks (excluded)</p>
+              <p className="text-sm text-muted dark:text-slate-400">Bot clicks (excluded)</p>
               <p className="mt-1 text-2xl font-semibold tabular-nums">{stats.data.botClicks}</p>
             </Card>
           </div>
@@ -492,7 +495,7 @@ export function LinkDetail() {
           <Card>
             <h3 className="mb-4 font-semibold">Clicks over time</h3>
             {stats.data.timeSeries.length === 0 ? (
-              <p className="py-8 text-center text-sm text-slate-500">
+              <p className="py-8 text-center text-sm text-muted dark:text-slate-400">
                 No clicks in this range yet. Share your link to see traffic here.
               </p>
             ) : (

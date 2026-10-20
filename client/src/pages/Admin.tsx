@@ -30,12 +30,14 @@ const exact = new Intl.NumberFormat();
 function StatTile({ label, value, hint }: { label: string; value: number; hint?: string }) {
   return (
     <Card className="flex flex-col gap-1">
-      <span className="text-xs font-medium tracking-wide text-slate-500 uppercase">{label}</span>
+      <span className="text-xs font-medium tracking-wide text-muted dark:text-slate-400 uppercase">
+        {label}
+      </span>
       {/* `title` carries the exact figure — compact notation is for scanning, not for precision. */}
       <span className="text-2xl font-bold tabular-nums" title={exact.format(value)}>
         {compact.format(value)}
       </span>
-      {hint && <span className="text-xs text-slate-500">{hint}</span>}
+      {hint && <span className="text-xs text-muted dark:text-slate-400">{hint}</span>}
     </Card>
   );
 }
@@ -98,7 +100,9 @@ function UrlRow({
         </div>
         {/* `break-all` because a hostile destination is often a very long URL with
             no spaces, which would otherwise blow out the layout. */}
-        <p className="mt-0.5 truncate text-xs break-all text-slate-500">{url.originalUrl}</p>
+        <p className="mt-0.5 truncate text-xs break-all text-muted dark:text-slate-400">
+          {url.originalUrl}
+        </p>
         <p className="mt-0.5 text-xs text-slate-400">
           {url.owner ? url.owner.email : 'anonymous'} · {exact.format(url.clickCount)} clicks
         </p>
@@ -211,7 +215,7 @@ export function Admin() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold">Admin</h1>
-        <p className="text-sm text-slate-500">
+        <p className="text-sm text-muted dark:text-slate-400">
           Platform-wide activity and abuse moderation. Banning a link takes effect immediately.
         </p>
       </div>
@@ -280,7 +284,7 @@ export function Admin() {
             >
               Previous
             </Button>
-            <span className="text-slate-500">
+            <span className="text-muted dark:text-slate-400">
               Page {urls.data.meta.page} of {urls.data.meta.totalPages}
             </span>
             <Button
