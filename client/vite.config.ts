@@ -32,6 +32,10 @@ export default defineConfig({
      */
     proxy: {
       '/api': { target: 'http://localhost:4000', changeOrigin: true },
+      // Password unlock lives at the root beside the redirect, mirroring the
+      // nginx rule. Without it the unlock page's POST hits Vite, not the API.
+      // A leading `^` makes Vite treat the key as a regular expression.
+      '^/[A-Za-z0-9_-]{1,32}/unlock$': { target: 'http://localhost:4000', changeOrigin: true },
     },
   },
 

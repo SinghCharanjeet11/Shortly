@@ -198,11 +198,89 @@ export async function apiRequest<TData>(
   return (await apiRequestWithMeta<TData>(path, options)).data;
 }
 
+/**
+ * Fetches a binary response — a QR image, a CSV or JSON download — as a Blob.
+ *
+ * ## Why this exists
+ *
+ * Those endpoints require the access token, and the access token lives in
+ * memory and travels as an `Authorization` header. A plain `<img src>` or
+ * `<a href download>` sends cookies but never that header, so pointing one at
+ * the endpoint gets a 401: a broken image, a download of an error envelope.
+ * Fetching through here attaches the token (with the same one-shot refresh as
+ * every other call), and the caller turns the Blob into an object URL.
+ */
+export async function apiBlob(path: string, _isRetry = false): Promise<Blob> {
+  const response = await fetch(`${API_BASE}${path}`, {
+    credentials: 'include',
+    headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+  });
+
+  if (response.ok) return response.blob();
+
+  // Errors still arrive as the JSON envelope, whatever the success type is.
+  const payload = (await response.json()) as ApiResponse<never>;
+  const { code, message, details } = payload.success
+    ? { code: 'INTERNAL_ERROR' as const, message: 'Unexpected response', details: undefined }
+    : payload.error;
+
+  if (response.status === 401 && code === 'TOKEN_EXPIRED' && !_isRetry) {
+    if (await refreshAccessToken()) return apiBlob(path, true);
+    accessToken = null;
+    onSessionEnded?.();
+  }
+
+  throw new ApiError(
+    code,
+    message,
+    response.status,
+    details,
+    payload.success ? undefined : payload.requestId,
+  );
+}
+
+/**
+ * Saves a Blob as a file. The object URL is revoked on the next tick — long
+ * enough for the click to start the download, short enough not to leak memory.
+ */
+export function saveBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 0);
+}
+
+/**
+ * Reads a Blob as a `data:` URL, for showing a fetched image inline.
+ *
+ * A `data:` URL rather than `URL.createObjectURL`: the CSP allows
+ * `img-src 'self' data:`, and a `blob:` source would mean widening it.
+ */
+export function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      // `readAsDataURL` always yields a string; the check narrows the
+      // `string | ArrayBuffer | null` that FileReader is typed as.
+      if (typeof reader.result === 'string') resolve(reader.result);
+      else reject(new Error('Could not read the image'));
+    };
+    reader.onerror = () => {
+      reject(reader.error ?? new Error('Could not read the image'));
+    };
+    reader.readAsDataURL(blob);
+  });
+}
+
 /** Convenience wrappers, so call sites read as verbs. */
 export const api = {
   get: <T>(path: string) => apiRequest<T>(path),
   list: <T>(path: string) => apiRequestWithMeta<T>(path),
   post: <T>(path: string, body?: unknown) => apiRequest<T>(path, { method: 'POST', body }),
   patch: <T>(path: string, body?: unknown) => apiRequest<T>(path, { method: 'PATCH', body }),
-  delete: <T>(path: string) => apiRequest<T>(path, { method: 'DELETE' }),
+  delete: <T>(path: string, body?: unknown) => apiRequest<T>(path, { method: 'DELETE', body }),
 };

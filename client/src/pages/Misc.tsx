@@ -1,20 +1,247 @@
 /**
- * Settings (API keys), the password-unlock page, and 404.
+ * Settings (account, API keys, data), the password-unlock page, and 404.
  */
 
 import { useState, type FormEvent } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { keysApi, publicApi } from '../api/endpoints.js';
-import { ApiError } from '../api/client.js';
+import { MIN_PASSWORD_LENGTH } from '@shortly/shared';
+import { authApi, keysApi, publicApi } from '../api/endpoints.js';
+import { ApiError, saveBlob } from '../api/client.js';
+import { useAuth } from '../store/AuthContext.js';
 import { Badge, Button, Card, EmptyState, ErrorMessage, Input, Spinner } from '../components/ui.js';
 import { CopyButton } from '../components/CopyButton.js';
+
+// ---------------------------------------------------------------------------
+// Settings — account
+// ---------------------------------------------------------------------------
+
+function ChangePasswordCard() {
+  const { changePassword } = useAuth();
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [done, setDone] = useState(false);
+
+  const change = useMutation({
+    mutationFn: () => changePassword({ currentPassword, newPassword }),
+    onSuccess: () => {
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirm('');
+      setDone(true);
+    },
+  });
+
+  const error = change.error instanceof ApiError ? change.error : null;
+  // Checked here rather than on the server: the confirmation field exists only
+  // to catch a typo, and a typo is the user's to see before anything is sent.
+  const mismatch = confirm !== '' && confirm !== newPassword;
+
+  const handleSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    setDone(false);
+    if (!mismatch) change.mutate();
+  };
+
+  return (
+    <Card>
+      <h2 className="font-semibold">Change password</h2>
+      <p className="mt-1 mb-4 text-sm text-slate-500">
+        Every other device you are signed in on will be signed out.
+      </p>
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <Input
+          name="currentPassword"
+          type="password"
+          label="Current password"
+          autoComplete="current-password"
+          value={currentPassword}
+          onChange={(e) => {
+            setCurrentPassword(e.target.value);
+          }}
+          error={error?.fieldError('currentPassword')}
+          required
+        />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Input
+            name="newPassword"
+            type="password"
+            label="New password"
+            autoComplete="new-password"
+            minLength={MIN_PASSWORD_LENGTH}
+            value={newPassword}
+            onChange={(e) => {
+              setNewPassword(e.target.value);
+            }}
+            error={error?.fieldError('newPassword')}
+            hint="At least 8 characters, with upper and lower case letters and a number."
+            required
+          />
+          <Input
+            name="confirmPassword"
+            type="password"
+            label="Confirm new password"
+            autoComplete="new-password"
+            value={confirm}
+            onChange={(e) => {
+              setConfirm(e.target.value);
+            }}
+            error={mismatch ? 'Passwords do not match' : undefined}
+            required
+          />
+        </div>
+        <div className="flex items-center gap-3">
+          <Button type="submit" isLoading={change.isPending} disabled={mismatch}>
+            Change password
+          </Button>
+          {done && (
+            <span role="status" className="text-sm text-green-700 dark:text-green-400">
+              Password changed
+            </span>
+          )}
+        </div>
+        {error && !error.details?.length && <ErrorMessage>{error.message}</ErrorMessage>}
+      </form>
+    </Card>
+  );
+}
+
+function YourDataCard() {
+  const download = useMutation({
+    mutationFn: async () => {
+      const blob = await authApi.exportAccount();
+      saveBlob(blob, `shortly-export-${new Date().toISOString().slice(0, 10)}.json`);
+    },
+  });
+
+  return (
+    <Card>
+      <h2 className="font-semibold">Your data</h2>
+      <p className="mt-1 mb-4 text-sm text-slate-500">
+        Download everything we hold about your account as a JSON file: your profile, every link
+        (including deleted ones), your sessions and API keys. Passwords and keys are never included.
+      </p>
+      <Button
+        variant="secondary"
+        isLoading={download.isPending}
+        onClick={() => {
+          download.mutate();
+        }}
+      >
+        Download my data
+      </Button>
+      {download.isError && (
+        <div className="mt-3">
+          <ErrorMessage>Could not prepare your export. Please try again.</ErrorMessage>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function DeleteAccountCard() {
+  const { deleteAccount } = useAuth();
+  const navigate = useNavigate();
+  const [password, setPassword] = useState('');
+  const [confirmText, setConfirmText] = useState('');
+
+  const remove = useMutation({
+    mutationFn: () => deleteAccount(password),
+    onSuccess: () => {
+      void navigate('/', { replace: true });
+    },
+  });
+
+  const error = remove.error instanceof ApiError ? remove.error : null;
+  /**
+   * Typing a word, not just clicking a button, because this cannot be undone.
+   * A misclick on a confirm() dialog is easy; typing DELETE by accident is not.
+   */
+  const confirmed = confirmText.trim().toUpperCase() === 'DELETE';
+
+  const handleSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    if (confirmed && password) remove.mutate();
+  };
+
+  return (
+    <Card className="border-red-200 dark:border-red-900">
+      <h2 className="font-semibold text-red-700 dark:text-red-400">Delete account</h2>
+      <p className="mt-1 mb-4 text-sm text-slate-500">
+        Permanently deletes your account, every link you own and all of their analytics. Your links
+        stop working immediately. This cannot be undone.
+      </p>
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Input
+            name="deletePassword"
+            type="password"
+            label="Your password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => {
+              setPassword(e.target.value);
+            }}
+            error={error?.fieldError('password')}
+            required
+          />
+          <Input
+            name="deleteConfirm"
+            label='Type "DELETE" to confirm'
+            autoComplete="off"
+            value={confirmText}
+            onChange={(e) => {
+              setConfirmText(e.target.value);
+            }}
+            required
+          />
+        </div>
+        <Button
+          type="submit"
+          variant="danger"
+          isLoading={remove.isPending}
+          disabled={!confirmed || !password}
+        >
+          Delete my account
+        </Button>
+        {error && !error.details?.length && <ErrorMessage>{error.message}</ErrorMessage>}
+      </form>
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Settings — page
+// ---------------------------------------------------------------------------
+
+export function Settings() {
+  const { user } = useAuth();
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold">Settings</h1>
+        {user && (
+          <p className="text-sm text-slate-500">
+            Signed in as {user.name} ({user.email})
+          </p>
+        )}
+      </div>
+
+      <ChangePasswordCard />
+      <ApiKeysSection />
+      <YourDataCard />
+      <DeleteAccountCard />
+    </div>
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Settings — API keys
 // ---------------------------------------------------------------------------
 
-export function Settings() {
+function ApiKeysSection() {
   const queryClient = useQueryClient();
   const [name, setName] = useState('');
   /**
@@ -49,9 +276,11 @@ export function Settings() {
   };
 
   return (
-    <div className="space-y-6">
+    <section className="space-y-4" aria-labelledby="api-keys-heading">
       <div>
-        <h1 className="text-2xl font-bold">API keys</h1>
+        <h2 id="api-keys-heading" className="text-lg font-semibold">
+          API keys
+        </h2>
         <p className="text-sm text-slate-500">
           Use a key to create and manage links from a script or another service.
         </p>
@@ -145,7 +374,7 @@ export function Settings() {
           </ul>
         )}
       </Card>
-    </div>
+    </section>
   );
 }
 

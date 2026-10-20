@@ -5,11 +5,12 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { UrlResponse } from '@shortly/shared';
+import { MAX_TITLE_LENGTH, MIN_PASSWORD_LENGTH, type UrlResponse } from '@shortly/shared';
 import { analyticsApi, urlsApi } from '../api/endpoints.js';
 import { ApiError } from '../api/client.js';
 import { Badge, Button, Card, EmptyState, ErrorMessage, Input, Spinner } from '../components/ui.js';
 import { CopyButton } from '../components/CopyButton.js';
+import { buildUtmUrl, fromDateTimeLocal, UTM_FIELDS, type UtmParams } from '../lib/linkForm.js';
 
 function StatCard({ label, value }: { label: string; value: number | string }) {
   return (
@@ -34,16 +35,43 @@ function CreateLinkForm() {
   const queryClient = useQueryClient();
   const [originalUrl, setOriginalUrl] = useState('');
   const [customAlias, setCustomAlias] = useState('');
+  const [title, setTitle] = useState('');
+  const [expiresAt, setExpiresAt] = useState('');
+  const [maxClicks, setMaxClicks] = useState('');
+  const [password, setPassword] = useState('');
+  const [utm, setUtm] = useState<UtmParams>({});
+
+  /**
+   * The destination with campaign parameters applied — what is actually sent,
+   * and shown to the user before they submit so nothing is a surprise.
+   */
+  const destination = buildUtmUrl(originalUrl, utm);
+  const hasUtm = destination !== originalUrl;
+
+  const reset = () => {
+    setOriginalUrl('');
+    setCustomAlias('');
+    setTitle('');
+    setExpiresAt('');
+    setMaxClicks('');
+    setPassword('');
+    setUtm({});
+  };
 
   const create = useMutation({
-    mutationFn: () =>
-      urlsApi.create({
-        originalUrl,
+    mutationFn: () => {
+      const expiry = fromDateTimeLocal(expiresAt);
+      return urlsApi.create({
+        originalUrl: destination,
         ...(customAlias.trim() && { customAlias: customAlias.trim() }),
-      }),
+        ...(title.trim() && { title: title.trim() }),
+        ...(expiry && { expiresAt: expiry }),
+        ...(maxClicks && { maxClicks: Number(maxClicks) }),
+        ...(password && { password }),
+      });
+    },
     onSuccess: () => {
-      setOriginalUrl('');
-      setCustomAlias('');
+      reset();
       // Invalidate rather than manually inserting the new row: the server is the
       // source of truth for the generated code, timestamps and counters.
       void queryClient.invalidateQueries({ queryKey: ['urls'] });
@@ -85,6 +113,101 @@ function CreateLinkForm() {
             error={error?.fieldError('customAlias')}
           />
         </div>
+
+        {/*
+          A native <details> rather than a hand-rolled toggle: it is keyboard- and
+          screen-reader-accessible for free, and keeps the common case — paste,
+          shorten — a single field.
+        */}
+        <details className="group rounded-xl border border-slate-200 dark:border-slate-800">
+          <summary className="cursor-pointer px-4 py-3 text-sm font-medium select-none">
+            More options
+            <span className="ml-2 font-normal text-slate-500">
+              title, expiry, click limit, password
+            </span>
+          </summary>
+          <div className="grid gap-4 border-t border-slate-200 p-4 sm:grid-cols-2 dark:border-slate-800">
+            <Input
+              name="title"
+              label="Title"
+              placeholder="Filled in from the page if left blank"
+              value={title}
+              maxLength={MAX_TITLE_LENGTH}
+              onChange={(e) => {
+                setTitle(e.target.value);
+              }}
+              error={error?.fieldError('title')}
+            />
+            <Input
+              name="expiresAt"
+              type="datetime-local"
+              label="Expires"
+              value={expiresAt}
+              onChange={(e) => {
+                setExpiresAt(e.target.value);
+              }}
+              error={error?.fieldError('expiresAt')}
+              hint="Your local time. Leave blank to never expire."
+            />
+            <Input
+              name="maxClicks"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              label="Click limit"
+              placeholder="Unlimited"
+              value={maxClicks}
+              onChange={(e) => {
+                setMaxClicks(e.target.value);
+              }}
+              error={error?.fieldError('maxClicks')}
+            />
+            <Input
+              name="linkPassword"
+              type="password"
+              label="Password"
+              placeholder="Anyone can open it"
+              autoComplete="new-password"
+              minLength={MIN_PASSWORD_LENGTH}
+              value={password}
+              onChange={(e) => {
+                setPassword(e.target.value);
+              }}
+              error={error?.fieldError('password')}
+              hint={`At least ${String(MIN_PASSWORD_LENGTH)} characters.`}
+            />
+          </div>
+        </details>
+
+        <details className="rounded-xl border border-slate-200 dark:border-slate-800">
+          <summary className="cursor-pointer px-4 py-3 text-sm font-medium select-none">
+            Campaign tracking (UTM)
+            <span className="ml-2 font-normal text-slate-500">
+              tag the destination for Google Analytics and similar
+            </span>
+          </summary>
+          <div className="space-y-4 border-t border-slate-200 p-4 dark:border-slate-800">
+            <div className="grid gap-4 sm:grid-cols-3">
+              {UTM_FIELDS.map((field) => (
+                <Input
+                  key={field.key}
+                  name={field.key}
+                  label={field.label}
+                  placeholder={field.placeholder}
+                  value={utm[field.key] ?? ''}
+                  onChange={(e) => {
+                    setUtm((current) => ({ ...current, [field.key]: e.target.value }));
+                  }}
+                />
+              ))}
+            </div>
+            {hasUtm && (
+              <p className="text-sm break-all text-slate-500">
+                Destination: <span className="font-mono">{destination}</span>
+              </p>
+            )}
+          </div>
+        </details>
 
         <Button type="submit" isLoading={create.isPending}>
           Create link

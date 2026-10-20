@@ -120,6 +120,75 @@ test.describe('authenticated user', () => {
   });
 });
 
+test.describe('link features in the browser', () => {
+  test('renders the QR code', async ({ page }) => {
+    await register(page, uniqueEmail());
+
+    await page.getByLabel('Destination URL').fill('https://example.com/e2e-qr');
+    await page.getByRole('button', { name: 'Create link' }).click();
+    await page.getByRole('button', { name: 'Details' }).first().click();
+    await page.getByRole('button', { name: 'QR code' }).click();
+
+    /**
+     * Asserts the image actually *decoded*, not just that an <img> exists.
+     *
+     * The QR endpoint needs the bearer token, which an `<img src>` cannot send.
+     * The original markup rendered a perfectly visible broken-image icon — so a
+     * visibility check would have passed against the very bug this guards.
+     */
+    const qr = page.getByRole('img', { name: /QR code for/ });
+    await expect(qr).toBeVisible();
+    await expect
+      .poll(() => qr.evaluate((img: HTMLImageElement) => img.naturalWidth))
+      .toBeGreaterThan(0);
+  });
+
+  test('sends a visitor to the unlock page for a protected link', async ({ page, browser }) => {
+    await register(page, uniqueEmail());
+    const alias = `e2e-lock-${String(Date.now()).slice(-6)}`;
+
+    await page.getByLabel('Destination URL').fill('https://example.com/e2e-protected');
+    await page.getByLabel('Custom alias').fill(alias);
+    await page.getByText('More options').click();
+    await page.getByLabel('Password', { exact: true }).fill('LinkSecret123');
+    await page.getByRole('button', { name: 'Create link' }).click();
+    await expect(page.getByRole('link', { name: `/${alias}` })).toBeVisible();
+
+    // A fresh visitor in their own browser context: no session, no cookies,
+    // opening the short link directly as someone it was shared with would.
+    const visitor = await (await browser.newContext()).newPage();
+    // The destination is external; answer it locally so the test needs no network.
+    await visitor.route('https://example.com/**', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<title>Arrived</title>' }),
+    );
+    await visitor.goto(`http://localhost:4000/${alias}`);
+
+    await expect(visitor).toHaveURL(new RegExp(`/unlock/${alias}$`));
+    await visitor.getByLabel('Password').fill('LinkSecret123');
+    await visitor.getByRole('button', { name: 'Continue' }).click();
+    await expect(visitor).toHaveURL('https://example.com/e2e-protected');
+  });
+});
+
+test.describe('account settings', () => {
+  test('deletes the account, after which the credentials stop working', async ({ page }) => {
+    const email = uniqueEmail();
+    await register(page, email);
+
+    await page.goto('/settings');
+    await page.getByLabel('Your password').fill('TestPassword123');
+    await page.getByLabel('Type "DELETE" to confirm').fill('DELETE');
+    await page.getByRole('button', { name: 'Delete my account' }).click();
+    await expect(page).toHaveURL('/');
+
+    await page.goto('/login');
+    await page.getByLabel('Email').fill(email);
+    await page.getByLabel('Password').fill('TestPassword123');
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await expect(page.getByRole('alert')).toBeVisible();
+  });
+});
+
 test.describe('accessibility basics', () => {
   test('is keyboard navigable and exposes a skip link', async ({ page }) => {
     /**

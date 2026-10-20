@@ -15,6 +15,7 @@ import type {
   ApiKeyCreated,
   ApiKeyResponse,
   AuthResponse,
+  ChangePasswordInput,
   CreateUrlInput,
   ListUrlsQuery,
   LoginInput,
@@ -25,7 +26,7 @@ import type {
   UrlAnalytics,
   UrlResponse,
 } from '@shortly/shared';
-import { api, apiRequest } from './client.js';
+import { api, apiBlob, apiRequest } from './client.js';
 
 // ---------------------------------------------------------------------------
 // Auth
@@ -45,6 +46,16 @@ export const authApi = {
    * path — this *is* the refresh.
    */
   refresh: () => apiRequest<AuthResponse>('/auth/refresh', { method: 'POST' }),
+
+  /** Responds like a login: every other session is ended, this one renewed. */
+  changePassword: (input: ChangePasswordInput) =>
+    api.post<AuthResponse>('/auth/me/password', input),
+
+  /** The full account export, as a file the caller saves. */
+  exportAccount: () => apiBlob('/auth/me/export'),
+
+  /** Irreversible. The password is required even with a live session. */
+  deleteAccount: (password: string) => api.delete<void>('/auth/me', { password }),
 };
 
 // ---------------------------------------------------------------------------
@@ -82,9 +93,13 @@ export const urlsApi = {
   update: (id: string, input: UpdateUrlInput) => api.patch<UrlResponse>(`/urls/${id}`, input),
   remove: (id: string) => api.delete<void>(`/urls/${id}`),
 
-  /** QR endpoints return an image, so the URL is used directly in `<img src>`. */
-  qrUrl: (id: string, format: 'png' | 'svg' = 'png', size = 300) =>
-    `/api/v1/urls/${id}/qr${buildQuery({ format, size })}`,
+  /**
+   * QR codes are images, but behind authentication — so they are fetched as
+   * Blobs with the access token rather than pointed at by `<img src>`, which
+   * cannot send it. See `apiBlob`.
+   */
+  qr: (id: string, format: 'png' | 'svg' = 'png', size = 300) =>
+    apiBlob(`/urls/${id}/qr${buildQuery({ format, size })}`),
 };
 
 // ---------------------------------------------------------------------------
@@ -95,7 +110,7 @@ export const analyticsApi = {
   overview: (range = '7d') => api.get<AnalyticsOverview>(`/analytics/overview?range=${range}`),
   forUrl: (id: string, range = '7d', includeBots = false) =>
     api.get<UrlAnalytics>(`/analytics/urls/${id}${buildQuery({ range, includeBots })}`),
-  exportUrl: (id: string, range = '7d') => `/api/v1/analytics/urls/${id}/export?range=${range}`,
+  exportCsv: (id: string, range = '7d') => apiBlob(`/analytics/urls/${id}/export?range=${range}`),
 };
 
 // ---------------------------------------------------------------------------

@@ -16,7 +16,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import type { LoginInput, PublicUser, RegisterInput } from '@shortly/shared';
+import type { ChangePasswordInput, LoginInput, PublicUser, RegisterInput } from '@shortly/shared';
 import { authApi } from '../api/endpoints.js';
 import { setAccessToken, setSessionEndedHandler } from '../api/client.js';
 
@@ -27,6 +27,10 @@ interface AuthContextValue {
   login: (input: LoginInput) => Promise<void>;
   register: (input: RegisterInput) => Promise<void>;
   logout: () => Promise<void>;
+  /** Changes the password; this tab is handed the fresh session it returns. */
+  changePassword: (input: ChangePasswordInput) => Promise<void>;
+  /** Erases the account, then signs out locally. Irreversible. */
+  deleteAccount: (password: string) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -103,9 +107,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const changePassword = useCallback(async (input: ChangePasswordInput) => {
+    // Every earlier session — including the one this tab was using — is revoked
+    // by the server, so adopting the returned token is what keeps us signed in.
+    const auth = await authApi.changePassword(input);
+    setAccessToken(auth.accessToken);
+    setUser(auth.user);
+  }, []);
+
+  const deleteAccount = useCallback(async (password: string) => {
+    await authApi.deleteAccount(password);
+    setAccessToken(null);
+    setUser(null);
+  }, []);
+
   const value = useMemo(
-    () => ({ user, isLoading, login, register, logout }),
-    [user, isLoading, login, register, logout],
+    () => ({ user, isLoading, login, register, logout, changePassword, deleteAccount }),
+    [user, isLoading, login, register, logout, changePassword, deleteAccount],
   );
 
   return <AuthContext value={value}>{children}</AuthContext>;
