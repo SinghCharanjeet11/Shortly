@@ -48,6 +48,7 @@ function toCsv(a: UrlAnalytics): string {
 
   for (const [title, rows] of [
     ['Country', a.countries],
+    ['City', a.cities],
     ['Referrer', a.referrers],
     ['Device', a.devices],
     ['Browser', a.browsers],

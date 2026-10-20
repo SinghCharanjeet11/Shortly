@@ -1,5 +1,5 @@
 /**
- * Country resolution.
+ * Country and city resolution.
  *
  * ## Why there is no GeoIP database here
  *
@@ -55,6 +55,61 @@ export function resolveCountry(headers: (name: string) => string | undefined): s
     // Validated rather than trusted: an unexpected value would otherwise
     // overflow the VARCHAR(2) column and fail the insert for the whole batch.
     if (ISO_ALPHA2.test(value)) return value;
+  }
+
+  return null;
+}
+
+/**
+ * City headers, in priority order.
+ *
+ * Fewer providers send a city than a country, and Cloudflare only does so with
+ * its "Add visitor location headers" managed transform switched on. Fastly's
+ * `x-country-code` has no city counterpart, so it is absent here.
+ */
+const CITY_HEADERS = [
+  'cf-ipcity', // Cloudflare (managed transform)
+  'x-vercel-ip-city', // Vercel - percent-encoded, e.g. `S%C3%A3o%20Paulo`
+  'cloudfront-viewer-city', // AWS CloudFront
+] as const;
+
+/**
+ * Long enough for any real place name, short enough that a hostile header
+ * cannot bloat the clicks table. The longest official city names run to ~85
+ * characters; anything past 100 is not a city.
+ */
+const MAX_CITY_LENGTH = 100;
+
+/**
+ * Letters in any script, plus the punctuation real place names use:
+ * `Saint-Etienne`, `St. John's`, `Washington, D.C.`. Anything else - markup,
+ * control characters - is rejected rather than stored and later rendered.
+ */
+const CITY_PATTERN = /^[\p{L}\p{M}][\p{L}\p{M}\s.'\u2019,()-]*$/u;
+
+/** Decodes Vercel's percent-encoding, tolerating headers that are not encoded. */
+function decodeHeader(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    // A stray `%` in an unencoded value - use it as-is and let validation decide.
+    return value;
+  }
+}
+
+/**
+ * Resolves a city name from edge headers.
+ *
+ * @returns The city as the edge reported it, or null when unavailable or
+ *   implausible.
+ */
+export function resolveCity(headers: (name: string) => string | undefined): string | null {
+  for (const header of CITY_HEADERS) {
+    const raw = headers(header);
+    if (!raw) continue;
+
+    const value = decodeHeader(raw).trim();
+    if (value && value.length <= MAX_CITY_LENGTH && CITY_PATTERN.test(value)) return value;
   }
 
   return null;

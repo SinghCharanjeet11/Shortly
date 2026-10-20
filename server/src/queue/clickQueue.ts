@@ -52,6 +52,7 @@ export interface ClickJobData {
   userAgent: string | null;
   referrer: string | null;
   country: string | null;
+  city: string | null;
 }
 
 export const clickQueue = new Queue<ClickJobData>(CLICK_QUEUE_NAME, {

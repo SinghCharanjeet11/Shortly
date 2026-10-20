@@ -140,13 +140,14 @@ export const analyticsRepository = {
    */
   async getBreakdown(
     urlId: string,
-    column: 'country' | 'referrer' | 'device_type' | 'browser',
+    column: 'country' | 'city' | 'referrer' | 'device_type' | 'browser',
     since: Date | null,
     includeBots: boolean,
     limit = 10,
   ): Promise<{ label: string; count: number }[]> {
     const columnSql = {
       country: Prisma.sql`country`,
+      city: Prisma.sql`city`,
       referrer: Prisma.sql`referrer`,
       device_type: Prisma.sql`device_type`,
       browser: Prisma.sql`browser`,

@@ -66,6 +66,11 @@ export const urlAnalyticsSchema = z.object({
 
   timeSeries: z.array(timeSeriesPointSchema),
   countries: z.array(breakdownItemSchema),
+  /**
+   * Only populated behind an edge that sends a city header (see `utils/geo.ts`
+   * on the server). Elsewhere every click lands in a single "Unknown" row.
+   */
+  cities: z.array(breakdownItemSchema),
   referrers: z.array(breakdownItemSchema),
   devices: z.array(breakdownItemSchema),
   browsers: z.array(breakdownItemSchema),

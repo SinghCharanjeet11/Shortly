@@ -54,20 +54,22 @@ export const analyticsService = {
     const { includeBots } = query;
 
     /**
-     * Six independent queries, issued in parallel.
+     * Seven independent queries, issued in parallel.
      *
      * Run serially they would take the sum of their latencies; in parallel the
      * endpoint costs roughly the slowest one. They touch the same index
      * (`url_id, clicked_at DESC`), so the database handles them comfortably.
      */
-    const [summary, timeSeries, countries, referrers, devices, browsers] = await Promise.all([
-      analyticsRepository.getSummary(urlId, since, includeBots),
-      analyticsRepository.getTimeSeries(urlId, since, bucket, includeBots),
-      analyticsRepository.getBreakdown(urlId, 'country', since, includeBots),
-      analyticsRepository.getBreakdown(urlId, 'referrer', since, includeBots),
-      analyticsRepository.getBreakdown(urlId, 'device_type', since, includeBots),
-      analyticsRepository.getBreakdown(urlId, 'browser', since, includeBots),
-    ]);
+    const [summary, timeSeries, countries, cities, referrers, devices, browsers] =
+      await Promise.all([
+        analyticsRepository.getSummary(urlId, since, includeBots),
+        analyticsRepository.getTimeSeries(urlId, since, bucket, includeBots),
+        analyticsRepository.getBreakdown(urlId, 'country', since, includeBots),
+        analyticsRepository.getBreakdown(urlId, 'city', since, includeBots),
+        analyticsRepository.getBreakdown(urlId, 'referrer', since, includeBots),
+        analyticsRepository.getBreakdown(urlId, 'device_type', since, includeBots),
+        analyticsRepository.getBreakdown(urlId, 'browser', since, includeBots),
+      ]);
 
     return {
       urlId,
@@ -78,6 +80,7 @@ export const analyticsService = {
       botClicks: summary.botClicks,
       timeSeries,
       countries: withPercentages(countries),
+      cities: withPercentages(cities),
       referrers: withPercentages(referrers),
       devices: withPercentages(devices),
       browsers: withPercentages(browsers),

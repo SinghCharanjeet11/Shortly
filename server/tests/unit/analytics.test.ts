@@ -10,7 +10,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { isBotUserAgent, parseUserAgent, normalizeReferrer } from '../../src/utils/userAgent.js';
-import { resolveCountry } from '../../src/utils/geo.js';
+import { resolveCity, resolveCountry } from '../../src/utils/geo.js';
 import {
   rangeToBucket,
   rangeToStartDate,
@@ -166,6 +166,41 @@ describe('resolveCountry', () => {
   it('returns null when no CDN header is present', () => {
     // Local development, or a bare VM. "Unknown" is the honest answer.
     expect(resolveCountry(from({}))).toBeNull();
+  });
+});
+
+describe('resolveCity', () => {
+  const from = (headers: Record<string, string>) => (name: string) => headers[name];
+
+  it('reads Cloudflare, Vercel and CloudFront', () => {
+    expect(resolveCity(from({ 'cf-ipcity': 'London' }))).toBe('London');
+    expect(resolveCity(from({ 'x-vercel-ip-city': 'Berlin' }))).toBe('Berlin');
+    expect(resolveCity(from({ 'cloudfront-viewer-city': 'Seattle' }))).toBe('Seattle');
+  });
+
+  it("decodes Vercel's percent-encoding", () => {
+    expect(resolveCity(from({ 'x-vercel-ip-city': 'S%C3%A3o%20Paulo' }))).toBe('S\u00e3o Paulo');
+  });
+
+  it('keeps the punctuation and scripts real place names use', () => {
+    expect(resolveCity(from({ 'cf-ipcity': "St. John's" }))).toBe("St. John's");
+    expect(resolveCity(from({ 'cf-ipcity': 'Saint-\u00c9tienne' }))).toBe('Saint-\u00c9tienne');
+    expect(resolveCity(from({ 'cf-ipcity': '\u6771\u4eac' }))).toBe('\u6771\u4eac');
+  });
+
+  it('survives a malformed percent sequence', () => {
+    // `%ZZ` cannot be decoded; the raw value then fails validation on the `%`.
+    expect(resolveCity(from({ 'x-vercel-ip-city': 'Bad%ZZ' }))).toBeNull();
+  });
+
+  it('rejects markup and absurd lengths', () => {
+    // The value is rendered in the dashboard; it must never carry markup.
+    expect(resolveCity(from({ 'cf-ipcity': '<script>alert(1)</script>' }))).toBeNull();
+    expect(resolveCity(from({ 'cf-ipcity': 'a'.repeat(101) }))).toBeNull();
+  });
+
+  it('returns null when no header is present', () => {
+    expect(resolveCity(from({}))).toBeNull();
   });
 });
 
