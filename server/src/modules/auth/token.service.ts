@@ -156,3 +156,31 @@ export function refreshCookieOptions(): {
 }
 
 export const REFRESH_COOKIE_NAME = 'shortly_refresh';
+
+/**
+ * A readable companion to the refresh cookie that says only "a session exists".
+ *
+ * The refresh cookie is httpOnly, so the SPA cannot tell whether one is present
+ * and has to call `/auth/refresh` on every boot to find out. For an anonymous
+ * visitor — most landing-page traffic — that is a guaranteed 401: a wasted
+ * round trip and a console error on every first visit. With this hint absent,
+ * the client skips the call.
+ *
+ * It carries no secret (the value is a constant) and grants nothing; it can
+ * only cause a refresh attempt, which the real cookie then authorises or not.
+ * Set and cleared everywhere the refresh cookie is.
+ */
+export const SESSION_HINT_COOKIE_NAME = 'shortly_session';
+
+export function sessionHintCookieOptions(): {
+  httpOnly: false;
+  secure: boolean;
+  sameSite: 'strict';
+  path: string;
+  maxAge: number;
+} {
+  const { secure, sameSite, maxAge } = refreshCookieOptions();
+  // Path `/`, not `/api/v1/auth`: the SPA reads it from `document.cookie` on
+  // pages like `/dashboard`, where an auth-scoped cookie would be invisible.
+  return { httpOnly: false, secure, sameSite, path: '/', maxAge };
+}

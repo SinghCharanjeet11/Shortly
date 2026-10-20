@@ -284,3 +284,41 @@ describe('GET /api/v1/auth/me', () => {
     await request(app).get('/api/v1/auth/me').set('Authorization', 'Bearer nonsense').expect(401);
   });
 });
+
+describe('session hint cookie', () => {
+  const HINT_COOKIE = 'shortly_session';
+
+  it('is set beside the refresh cookie, readable by script and site-wide', async () => {
+    const user = await createTestUser();
+    const hint = user.cookies.find((cookie) => cookie.startsWith(`${HINT_COOKIE}=`));
+
+    expect(hint).toBeDefined();
+    // Readable is the point: the SPA checks it before attempting a refresh.
+    expect(hint).not.toMatch(/HttpOnly/i);
+    expect(hint).toMatch(/Path=\//);
+    expect(hint).toMatch(/SameSite=Strict/i);
+  });
+
+  it('is cleared on logout', async () => {
+    const user = await createTestUser();
+    const refresh = cookieValue(user.cookies, REFRESH_COOKIE) ?? '';
+
+    const response = await request(app)
+      .post('/api/v1/auth/logout')
+      .set('Cookie', `${REFRESH_COOKIE}=${refresh}`)
+      .expect(200);
+
+    expect(extractCookies(response).some((c) => c.startsWith(`${HINT_COOKIE}=;`))).toBe(true);
+  });
+
+  it('is cleared when a refresh fails, so the client stops retrying', async () => {
+    const response = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', `${REFRESH_COOKIE}=not-a-real-token; ${HINT_COOKIE}=1`)
+      .expect(401);
+
+    const cleared = extractCookies(response);
+    expect(cleared.some((c) => c.startsWith(`${HINT_COOKIE}=;`))).toBe(true);
+    expect(cleared.some((c) => c.startsWith(`${REFRESH_COOKIE}=;`))).toBe(true);
+  });
+});

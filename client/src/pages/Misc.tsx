@@ -47,7 +47,7 @@ function ChangePasswordCard() {
   return (
     <Card>
       <h2 className="font-semibold">Change password</h2>
-      <p className="mt-1 mb-4 text-sm text-slate-500">
+      <p className="mt-1 mb-4 text-sm text-muted dark:text-slate-400">
         Every other device you are signed in on will be signed out.
       </p>
       <form onSubmit={handleSubmit} className="space-y-4">
@@ -118,7 +118,7 @@ function YourDataCard() {
   return (
     <Card>
       <h2 className="font-semibold">Your data</h2>
-      <p className="mt-1 mb-4 text-sm text-slate-500">
+      <p className="mt-1 mb-4 text-sm text-muted dark:text-slate-400">
         Download everything we hold about your account as a JSON file: your profile, every link
         (including deleted ones), your sessions and API keys. Passwords and keys are never included.
       </p>
@@ -147,10 +147,10 @@ function DeleteAccountCard() {
   const [confirmText, setConfirmText] = useState('');
 
   const remove = useMutation({
-    mutationFn: () => deleteAccount(password),
-    onSuccess: () => {
-      void navigate('/', { replace: true });
-    },
+    mutationFn: () =>
+      deleteAccount(password, () => {
+        void navigate('/', { replace: true });
+      }),
   });
 
   const error = remove.error instanceof ApiError ? remove.error : null;
@@ -168,7 +168,7 @@ function DeleteAccountCard() {
   return (
     <Card className="border-red-200 dark:border-red-900">
       <h2 className="font-semibold text-red-700 dark:text-red-400">Delete account</h2>
-      <p className="mt-1 mb-4 text-sm text-slate-500">
+      <p className="mt-1 mb-4 text-sm text-muted dark:text-slate-400">
         Permanently deletes your account, every link you own and all of their analytics. Your links
         stop working immediately. This cannot be undone.
       </p>
@@ -223,7 +223,7 @@ export function Settings() {
       <div>
         <h1 className="text-2xl font-bold">Settings</h1>
         {user && (
-          <p className="text-sm text-slate-500">
+          <p className="text-sm text-muted dark:text-slate-400">
             Signed in as {user.name} ({user.email})
           </p>
         )}
@@ -281,7 +281,7 @@ function ApiKeysSection() {
         <h2 id="api-keys-heading" className="text-lg font-semibold">
           API keys
         </h2>
-        <p className="text-sm text-slate-500">
+        <p className="text-sm text-muted dark:text-slate-400">
           Use a key to create and manage links from a script or another service.
         </p>
       </div>
@@ -350,7 +350,9 @@ function ApiKeysSection() {
                     <span className="font-medium">{key.name}</span>
                     {key.revokedAt && <Badge tone="danger">Revoked</Badge>}
                   </div>
-                  <p className="font-mono text-sm text-slate-500">{key.keyPrefix}…</p>
+                  <p className="font-mono text-sm text-muted dark:text-slate-400">
+                    {key.keyPrefix}…
+                  </p>
                   <p className="text-xs text-slate-400">
                     Created {new Date(key.createdAt).toLocaleDateString()}
                     {key.lastUsedAt && ` · last used ${new Date(key.lastUsedAt).toLocaleString()}`}
@@ -409,7 +411,7 @@ export function Unlock() {
         <div className="space-y-1 text-center">
           <div className="text-3xl">🔒</div>
           <h1 className="text-xl font-bold">This link is protected</h1>
-          <p className="text-sm text-slate-500">
+          <p className="text-sm text-muted dark:text-slate-400">
             Enter the password to continue to <span className="font-mono">/{code}</span>.
           </p>
         </div>

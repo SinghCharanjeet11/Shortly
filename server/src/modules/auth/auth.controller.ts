@@ -19,8 +19,13 @@ import { getValidated } from '../../middleware/validate.js';
 import { sendCreated, sendSuccess } from '../../common/apiResponse.js';
 import { hashIp } from '../../utils/hash.js';
 import { authService, type AuthResult, type SessionContext } from './auth.service.js';
-import { REFRESH_COOKIE_NAME, refreshCookieOptions } from './token.service.js';
-import { UnauthenticatedError } from '../../common/errors.js';
+import {
+  REFRESH_COOKIE_NAME,
+  SESSION_HINT_COOKIE_NAME,
+  refreshCookieOptions,
+  sessionHintCookieOptions,
+} from './token.service.js';
+import { UnauthenticatedError, isAppError } from '../../common/errors.js';
 
 /** Session metadata, so a user can recognise their own devices later. */
 function sessionContext(req: Request): SessionContext {
@@ -42,7 +47,22 @@ function sessionContext(req: Request): SessionContext {
 function applyAuthResult(res: Response, result: AuthResult): AuthResponse {
   const { refreshToken, ...body } = result;
   res.cookie(REFRESH_COOKIE_NAME, refreshToken, refreshCookieOptions());
+  res.cookie(SESSION_HINT_COOKIE_NAME, '1', sessionHintCookieOptions());
   return body;
+}
+
+/**
+ * Clears the session cookies.
+ *
+ * Clearing must use the same path and options each cookie was set with, or the
+ * browser treats it as a different cookie and leaves the original in place — a
+ * logout that appears to work but does not.
+ */
+function clearSessionCookies(res: Response): void {
+  const { maxAge: _refreshMaxAge, ...refreshOptions } = refreshCookieOptions();
+  const { maxAge: _hintMaxAge, ...hintOptions } = sessionHintCookieOptions();
+  res.clearCookie(REFRESH_COOKIE_NAME, refreshOptions);
+  res.clearCookie(SESSION_HINT_COOKIE_NAME, hintOptions);
 }
 
 export const authController = {
@@ -69,11 +89,22 @@ export const authController = {
   refresh: async (req: Request, res: Response): Promise<void> => {
     const token: unknown = req.cookies?.[REFRESH_COOKIE_NAME];
     if (typeof token !== 'string' || !token) {
+      // A stale hint with no session behind it would make the client retry
+      // this on every boot; clearing it ends that.
+      clearSessionCookies(res);
       throw new UnauthenticatedError('No refresh token provided');
     }
 
-    const result = await authService.refresh(token, sessionContext(req));
-    sendSuccess(res, applyAuthResult(res, result));
+    try {
+      const result = await authService.refresh(token, sessionContext(req));
+      sendSuccess(res, applyAuthResult(res, result));
+    } catch (error) {
+      // Expired, revoked or replayed: the session is over, so the browser should
+      // stop presenting the cookie and stop asking. Only on a 401 — a database
+      // blip (500) must not sign the user out of a session that is still valid.
+      if (isAppError(error) && error.statusCode === 401) clearSessionCookies(res);
+      throw error;
+    }
   },
 
   /** POST /api/v1/auth/logout */
@@ -81,13 +112,7 @@ export const authController = {
     const token: unknown = req.cookies?.[REFRESH_COOKIE_NAME];
     await authService.logout(typeof token === 'string' ? token : undefined);
 
-    /**
-     * Clearing must use the same path and options the cookie was set with, or
-     * the browser treats it as a different cookie and leaves the original in
-     * place — a logout that appears to work but does not.
-     */
-    const { maxAge: _maxAge, ...clearOptions } = refreshCookieOptions();
-    res.clearCookie(REFRESH_COOKIE_NAME, clearOptions);
+    clearSessionCookies(res);
 
     sendSuccess(res, { message: 'Logged out' });
   },
@@ -146,8 +171,7 @@ export const authController = {
 
     // The session rows are gone with the account; the cookie is cleared so the
     // browser stops presenting a token that now refers to nothing.
-    const { maxAge: _maxAge, ...clearOptions } = refreshCookieOptions();
-    res.clearCookie(REFRESH_COOKIE_NAME, clearOptions);
+    clearSessionCookies(res);
 
     res.status(204).end();
   },

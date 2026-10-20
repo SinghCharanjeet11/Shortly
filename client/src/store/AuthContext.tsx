@@ -9,6 +9,7 @@
 
 import {
   createContext,
+  startTransition,
   use,
   useCallback,
   useEffect,
@@ -29,8 +30,16 @@ interface AuthContextValue {
   logout: () => Promise<void>;
   /** Changes the password; this tab is handed the fresh session it returns. */
   changePassword: (input: ChangePasswordInput) => Promise<void>;
-  /** Erases the account, then signs out locally. Irreversible. */
-  deleteAccount: (password: string) => Promise<void>;
+  /**
+   * Erases the account, then signs out locally. Irreversible.
+   *
+   * `beforeSignOut` runs inside the same transition as the sign-out, so a
+   * navigation made there commits together with clearing the user. React
+   * Router performs navigations in `startTransition`; a plain `setUser(null)`
+   * outranks that, so the protected route would see the user vanish while the
+   * URL was still /settings and redirect to /login instead.
+   */
+  deleteAccount: (password: string, beforeSignOut?: () => void) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -50,6 +59,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
    */
   useEffect(() => {
     let cancelled = false;
+
+    /**
+     * Skip the round trip when there is plainly no session.
+     *
+     * The refresh cookie is httpOnly and invisible here, so the server sets a
+     * readable `shortly_session` hint beside it. Without the hint, refreshing
+     * could only return 401 — and for an anonymous visitor that would be a
+     * wasted request and a console error on every first page load. The hint
+     * grants nothing; with it present, the real cookie still decides.
+     */
+    if (!document.cookie.split('; ').some((c) => c.startsWith('shortly_session='))) {
+      setIsLoading(false);
+      return;
+    }
 
     authApi
       .refresh()
@@ -115,10 +138,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(auth.user);
   }, []);
 
-  const deleteAccount = useCallback(async (password: string) => {
+  const deleteAccount = useCallback(async (password: string, beforeSignOut?: () => void) => {
     await authApi.deleteAccount(password);
     setAccessToken(null);
-    setUser(null);
+    startTransition(() => {
+      beforeSignOut?.();
+      setUser(null);
+    });
   }, []);
 
   const value = useMemo(
