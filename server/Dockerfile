@@ -3,12 +3,20 @@
 # Shortly API and analytics worker.
 #
 # ONE image serves both processes — they share all their code and differ only in
-# entrypoint. The worker's command is set in compose, not here, so a single build
-# and a single vulnerability surface covers both.
+# entrypoint, chosen at run time by SHORTLY_ENTRY (see CMD at the bottom). A
+# single build and a single vulnerability surface covers both.
 #
 # Build from the REPOSITORY ROOT, not from server/:
 #   docker build -f server/Dockerfile -t shortly-api .
 # The build context must include packages/shared, which server/ depends on.
+
+# Which stage the build produces: `runtime` (the API and worker) or `migrate`.
+#
+# Compose selects a stage with `target:`; platforms that cannot — Railway builds
+# whatever the Dockerfile ends with — pass this as a build argument instead,
+# from a service variable of the same name. Declared before the first FROM so
+# the final `FROM ${SHORTLY_TARGET}` below can see it.
+ARG SHORTLY_TARGET=runtime
 
 # ---------------------------------------------------------------------------
 # Base
@@ -193,6 +201,20 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
 # requests, flushing the click buffer, closing Redis then Postgres — would never
 # run, and every deploy would sever live requests and drop buffered analytics.
 #
-# Exec form (JSON array), not shell form, for the same reason: shell form wraps
-# the command in `/bin/sh -c`, which also swallows the signal.
-CMD ["node", "dist/server.js"]
+# The entrypoint is chosen at run time, so the worker can use this same image
+# on platforms that cannot override a service's command from config (Railway's
+# CLI): set SHORTLY_ENTRY=dist/workers/clickWorker.js. The shell is only there
+# to expand the variable — `exec` then REPLACES it with node, so node is still
+# PID 1 and receives SIGTERM directly. Without the `exec`, sh would be PID 1 and
+# swallow the signal exactly as npm does. Compose's `command:` still overrides
+# this outright.
+ENV SHORTLY_ENTRY=dist/server.js
+CMD ["sh", "-c", "exec node \"$SHORTLY_ENTRY\""]
+
+# ---------------------------------------------------------------------------
+# Final — whichever stage SHORTLY_TARGET names (default: runtime)
+# ---------------------------------------------------------------------------
+# Must stay the LAST stage: a build without `--target` produces the last stage,
+# which is what platforms without stage selection rely on. It inherits the
+# chosen stage's user, workdir, healthcheck and command unchanged.
+FROM ${SHORTLY_TARGET} AS final

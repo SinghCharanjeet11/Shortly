@@ -181,6 +181,28 @@ const counterTimer = setInterval(() => {
 const closeTaskWorker = await startTaskWorker();
 
 /**
+ * Warns, loudly, if Redis may evict queued jobs.
+ *
+ * Compose pins `--maxmemory-policy noeviction`, but a managed Redis (Railway,
+ * Upstash, ElastiCache) arrives with whatever its provider chose. Under any
+ * evicting policy, memory pressure silently deletes pending click events — no
+ * error, no retry, just missing analytics — so this is checked once at boot,
+ * where the log line will be seen. Some providers disable CONFIG entirely;
+ * that is reported too, since the policy then cannot be verified.
+ */
+try {
+  const [, policy] = await workerConnection.config('GET', 'maxmemory-policy');
+  if (policy !== 'noeviction') {
+    logger.error(
+      { policy },
+      'Redis maxmemory-policy is not noeviction — queued click events can be silently evicted',
+    );
+  }
+} catch (error) {
+  logger.warn({ err: error }, 'could not read Redis maxmemory-policy; verify it is noeviction');
+}
+
+/**
  * Graceful shutdown.
  *
  * Order matters and is the difference between clean and lossy: stop accepting
