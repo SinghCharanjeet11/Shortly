@@ -101,9 +101,72 @@ export const authResponseSchema = z.object({
   expiresIn: z.number().int().positive(),
 });
 
+/**
+ * Erasing an account asks for the password again, even with a valid session.
+ *
+ * An access token proves *a* session, not that the person at the keyboard is
+ * the account holder — an unlocked laptop or a stolen token would otherwise be
+ * one request away from irreversibly destroying everything. Re-authentication
+ * is the standard guard for an action that cannot be undone.
+ */
+export const deleteAccountSchema = z.object({
+  password: z.string().min(1, { error: 'Password is required' }),
+});
+
+/**
+ * A full export of the personal data held for an account.
+ *
+ * Declared as a schema rather than an ad-hoc object so the client and server
+ * agree on it like every other response. Credentials are absent by construction:
+ * no password hash, no token hash, no API key hash — an export is a copy of
+ * what we know *about* the user, not a way to obtain their credentials.
+ *
+ * Click rows are aggregated per link rather than listed. They describe the
+ * link's visitors, not the account holder, and the analytics contract already
+ * refuses to hand out a raw click log for the same reason.
+ */
+export const accountExportSchema = z.object({
+  exportedAt: z.iso.datetime(),
+  user: publicUserSchema,
+  links: z.array(
+    z.object({
+      id: z.uuid(),
+      shortCode: z.string(),
+      originalUrl: z.string(),
+      title: z.string().nullable(),
+      isActive: z.boolean(),
+      hasPassword: z.boolean(),
+      expiresAt: z.iso.datetime().nullable(),
+      maxClicks: z.number().int().nullable(),
+      clickCount: z.number().int().nonnegative(),
+      createdAt: z.iso.datetime(),
+      deletedAt: z.iso.datetime().nullable(),
+    }),
+  ),
+  sessions: z.array(
+    z.object({
+      userAgent: z.string().nullable(),
+      createdAt: z.iso.datetime(),
+      expiresAt: z.iso.datetime(),
+      revokedAt: z.iso.datetime().nullable(),
+    }),
+  ),
+  apiKeys: z.array(
+    z.object({
+      name: z.string(),
+      keyPrefix: z.string(),
+      createdAt: z.iso.datetime(),
+      lastUsedAt: z.iso.datetime().nullable(),
+      revokedAt: z.iso.datetime().nullable(),
+    }),
+  ),
+});
+
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 export type UserRole = z.infer<typeof userRoleSchema>;
 export type PublicUser = z.infer<typeof publicUserSchema>;
 export type AuthResponse = z.infer<typeof authResponseSchema>;
+export type DeleteAccountInput = z.infer<typeof deleteAccountSchema>;
+export type AccountExport = z.infer<typeof accountExportSchema>;

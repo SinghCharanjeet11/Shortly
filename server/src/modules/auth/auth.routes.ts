@@ -9,7 +9,12 @@
  */
 
 import { Router } from 'express';
-import { loginSchema, registerSchema } from '@shortly/shared';
+import {
+  changePasswordSchema,
+  deleteAccountSchema,
+  loginSchema,
+  registerSchema,
+} from '@shortly/shared';
 import { validate } from '../../middleware/validate.js';
 import { authenticate } from '../../middleware/authenticate.js';
 import { rateLimit } from '../../middleware/rateLimit.js';
@@ -38,3 +43,28 @@ authRoutes.post('/refresh', authController.refresh);
 authRoutes.post('/logout', authController.logout);
 
 authRoutes.get('/me', authenticate(), authController.me);
+
+/**
+ * Account self-service. All three are session-only: an API key is a credential
+ * for managing *links*, and must never be able to change the password, read out
+ * the whole account, or erase it. The two that check a password also carry the
+ * `auth` rate limit, since each is otherwise a password-guessing oracle for
+ * anyone holding a stolen session.
+ */
+authRoutes.post(
+  '/me/password',
+  authenticate({ sessionOnly: true }),
+  rateLimit('auth'),
+  validate(changePasswordSchema, 'body'),
+  authController.changePassword,
+);
+
+authRoutes.get('/me/export', authenticate({ sessionOnly: true }), authController.exportAccount);
+
+authRoutes.delete(
+  '/me',
+  authenticate({ sessionOnly: true }),
+  rateLimit('auth'),
+  validate(deleteAccountSchema, 'body'),
+  authController.deleteAccount,
+);

@@ -94,4 +94,89 @@ export const authRepository = {
     });
     return result.count;
   },
+
+  /**
+   * Replaces the password and ends every existing session, atomically.
+   *
+   * The two belong in one transaction: a password change is very often the
+   * response to a suspected compromise, and a new password that leaves the
+   * attacker's refresh token alive would fix nothing.
+   */
+  async updatePasswordAndRevokeSessions(userId: string, passwordHash: string): Promise<void> {
+    await prisma.$transaction([
+      prisma.user.update({ where: { id: userId }, data: { passwordHash } }),
+      prisma.refreshToken.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      }),
+    ]);
+  },
+
+  /**
+   * Everything held about one account, for a data export.
+   *
+   * `select` rather than whole rows, so the credential hashes are never even
+   * loaded into memory on this path — the export cannot leak what it never read.
+   * Soft-deleted links are included: the user deleted them from the dashboard,
+   * but we still hold them, and an export has to be honest about that.
+   */
+  async findExportData(userId: string) {
+    return prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        role: true,
+        emailVerified: true,
+        createdAt: true,
+        urls: {
+          orderBy: { createdAt: 'asc' },
+          select: {
+            id: true,
+            shortCode: true,
+            originalUrl: true,
+            title: true,
+            isActive: true,
+            passwordHash: true,
+            expiresAt: true,
+            maxClicks: true,
+            clickCount: true,
+            createdAt: true,
+            deletedAt: true,
+          },
+        },
+        refreshTokens: {
+          orderBy: { createdAt: 'asc' },
+          select: { userAgent: true, createdAt: true, expiresAt: true, revokedAt: true },
+        },
+        apiKeys: {
+          orderBy: { createdAt: 'asc' },
+          select: {
+            name: true,
+            keyPrefix: true,
+            createdAt: true,
+            lastUsedAt: true,
+            revokedAt: true,
+          },
+        },
+      },
+    });
+  },
+
+  /**
+   * Hard-deletes an account and returns the short codes it owned.
+   *
+   * The cascade in the schema removes links, their clicks, API keys and
+   * sessions in the same statement. The codes are returned so the caller can
+   * evict them from the redirect cache — otherwise erased links would keep
+   * resolving until their TTL lapsed.
+   */
+  async deleteUser(userId: string): Promise<string[]> {
+    return prisma.$transaction(async (tx) => {
+      const urls = await tx.url.findMany({ where: { userId }, select: { shortCode: true } });
+      await tx.user.delete({ where: { id: userId } });
+      return urls.map((url) => url.shortCode);
+    });
+  },
 };

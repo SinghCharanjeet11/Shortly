@@ -8,7 +8,13 @@
  */
 
 import type { Request, Response } from 'express';
-import type { AuthResponse, LoginInput, RegisterInput } from '@shortly/shared';
+import type {
+  AuthResponse,
+  ChangePasswordInput,
+  DeleteAccountInput,
+  LoginInput,
+  RegisterInput,
+} from '@shortly/shared';
 import { getValidated } from '../../middleware/validate.js';
 import { sendCreated, sendSuccess } from '../../common/apiResponse.js';
 import { hashIp } from '../../utils/hash.js';
@@ -94,5 +100,55 @@ export const authController = {
 
     const user = await authService.getCurrentUser(req.user.id);
     sendSuccess(res, user);
+  },
+
+  /**
+   * POST /api/v1/auth/me/password
+   *
+   * Responds like a login: every old session is revoked, so this device needs
+   * the fresh cookie and access token or it would be signed out too.
+   */
+  changePassword: async (req: Request, res: Response): Promise<void> => {
+    if (!req.user) throw new UnauthenticatedError();
+
+    const input = getValidated<ChangePasswordInput>(req, 'body');
+    const result = await authService.changePassword(req.user.id, input, sessionContext(req));
+    sendSuccess(res, applyAuthResult(res, result));
+  },
+
+  /**
+   * GET /api/v1/auth/me/export
+   *
+   * Sent as a download rather than an envelope: the file *is* the deliverable,
+   * and a user opening it should see their data, not `{ success, data }`.
+   * `no-store` because it is a complete copy of someone's account.
+   */
+  exportAccount: async (req: Request, res: Response): Promise<void> => {
+    if (!req.user) throw new UnauthenticatedError();
+
+    const data = await authService.exportAccount(req.user.id);
+    const date = data.exportedAt.slice(0, 10);
+
+    res
+      .status(200)
+      .set('Cache-Control', 'no-store')
+      .attachment(`shortly-export-${date}.json`)
+      .type('application/json')
+      .send(JSON.stringify(data, null, 2));
+  },
+
+  /** DELETE /api/v1/auth/me */
+  deleteAccount: async (req: Request, res: Response): Promise<void> => {
+    if (!req.user) throw new UnauthenticatedError();
+
+    const { password } = getValidated<DeleteAccountInput>(req, 'body');
+    await authService.deleteAccount(req.user.id, password);
+
+    // The session rows are gone with the account; the cookie is cleared so the
+    // browser stops presenting a token that now refers to nothing.
+    const { maxAge: _maxAge, ...clearOptions } = refreshCookieOptions();
+    res.clearCookie(REFRESH_COOKIE_NAME, clearOptions);
+
+    res.status(204).end();
   },
 };

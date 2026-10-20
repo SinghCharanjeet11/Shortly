@@ -5,9 +5,16 @@
 // No `UserRole` import needed: Prisma generates the enum from the same schema,
 // so `user.role` is already exactly the shared union type. That the casts were
 // redundant is a small proof the contract and the database agree.
-import type { LoginInput, PublicUser, RegisterInput } from '@shortly/shared';
+import type {
+  AccountExport,
+  ChangePasswordInput,
+  LoginInput,
+  PublicUser,
+  RegisterInput,
+} from '@shortly/shared';
 import type { User } from '../../generated/prisma/client.js';
 import { authRepository } from './auth.repository.js';
+import { urlCache } from '../urls/url.cache.js';
 import { getDummyHash, hashPassword, verifyPassword } from '../../utils/password.js';
 import { hashToken } from '../../utils/hash.js';
 import { durationToMs, generateRefreshToken, signAccessToken } from './token.service.js';
@@ -16,6 +23,7 @@ import {
   InvalidCredentialsError,
   TokenInvalidError,
   UnauthenticatedError,
+  ValidationError,
 } from '../../common/errors.js';
 import { env } from '../../config/env.js';
 import { logger } from '../../common/logger.js';
@@ -74,6 +82,20 @@ async function issueTokens(user: User, context: SessionContext): Promise<AuthRes
     expiresIn: Math.floor(durationToMs(env.JWT_ACCESS_TTL) / 1000),
     refreshToken,
   };
+}
+
+/**
+ * A failed re-authentication on an already signed-in account.
+ *
+ * Reported as a 400 field error, not the 401 that a failed login returns. The
+ * session is perfectly valid — what was wrong is one field on a form — and a 401
+ * would tell the client its *session* had failed, which it has not. The field
+ * detail also lets the form highlight the right input.
+ */
+function wrongPasswordError(field: string): ValidationError {
+  return new ValidationError('Password is incorrect', [
+    { field, message: 'Password is incorrect' },
+  ]);
 }
 
 export const authService = {
@@ -210,5 +232,108 @@ export const authService = {
     const user = await authRepository.findUserById(userId);
     if (!user) throw new UnauthenticatedError('Account no longer exists');
     return toPublicUser(user);
+  },
+
+  /**
+   * Changes the password, ends every session, and starts a fresh one here.
+   *
+   * Every *other* device is logged out — the usual reason to change a password
+   * is that someone else may know it. The device making the change gets a new
+   * session so the user is not bounced to the login page for doing the right
+   * thing.
+   */
+  async changePassword(
+    userId: string,
+    input: ChangePasswordInput,
+    context: SessionContext,
+  ): Promise<AuthResult> {
+    const user = await authRepository.findUserById(userId);
+    if (!user) throw new UnauthenticatedError('Account no longer exists');
+
+    if (!(await verifyPassword(user.passwordHash, input.currentPassword))) {
+      logger.warn({ userId }, 'failed password change: wrong current password');
+      throw wrongPasswordError('currentPassword');
+    }
+
+    await authRepository.updatePasswordAndRevokeSessions(
+      userId,
+      await hashPassword(input.newPassword),
+    );
+
+    logger.info({ userId }, 'password changed; all sessions revoked');
+    return issueTokens(user, context);
+  },
+
+  /** Everything we hold about the account, as one JSON document. */
+  async exportAccount(userId: string): Promise<AccountExport> {
+    const data = await authRepository.findExportData(userId);
+    if (!data) throw new UnauthenticatedError('Account no longer exists');
+
+    const iso = (date: Date | null) => date?.toISOString() ?? null;
+
+    return {
+      exportedAt: new Date().toISOString(),
+      user: {
+        id: data.id,
+        email: data.email,
+        name: data.name,
+        role: data.role,
+        emailVerified: data.emailVerified,
+        createdAt: data.createdAt.toISOString(),
+      },
+      links: data.urls.map(({ passwordHash, ...url }) => ({
+        ...url,
+        // Whether a password exists, never the hash — same rule as the API.
+        hasPassword: passwordHash !== null,
+        expiresAt: iso(url.expiresAt),
+        createdAt: url.createdAt.toISOString(),
+        deletedAt: iso(url.deletedAt),
+      })),
+      sessions: data.refreshTokens.map((session) => ({
+        userAgent: session.userAgent,
+        createdAt: session.createdAt.toISOString(),
+        expiresAt: session.expiresAt.toISOString(),
+        revokedAt: iso(session.revokedAt),
+      })),
+      apiKeys: data.apiKeys.map((key) => ({
+        name: key.name,
+        keyPrefix: key.keyPrefix,
+        createdAt: key.createdAt.toISOString(),
+        lastUsedAt: iso(key.lastUsedAt),
+        revokedAt: iso(key.revokedAt),
+      })),
+    };
+  },
+
+  /**
+   * Permanently erases the account and everything it owns.
+   *
+   * A hard delete, unlike link deletion. Soft-deleting links keeps their
+   * analytics for a user who may still want them; an erasure request is the
+   * user saying they want nothing kept, which is what GDPR Article 17 requires.
+   *
+   * One consequence is accepted deliberately: the erased short codes become
+   * available again. Keeping tombstones to reserve them would mean retaining
+   * data about the account after being asked not to.
+   *
+   * The access token in the caller's hand stays verifiable until it expires
+   * (≤ 15 minutes), the same staleness DESIGN.md accepts for role changes — but
+   * there is no longer any row for it to act on.
+   */
+  async deleteAccount(userId: string, password: string): Promise<void> {
+    const user = await authRepository.findUserById(userId);
+    if (!user) throw new UnauthenticatedError('Account no longer exists');
+
+    if (!(await verifyPassword(user.passwordHash, password))) {
+      logger.warn({ userId }, 'failed account deletion: wrong password');
+      throw wrongPasswordError('password');
+    }
+
+    const shortCodes = await authRepository.deleteUser(userId);
+
+    // Erased links must stop redirecting now, not when their cache entry lapses.
+    if (shortCodes.length > 0) await urlCache.invalidate(...shortCodes);
+
+    logger.info({ userId, links: shortCodes.length }, 'account deleted');
   },
 };

@@ -14,12 +14,15 @@
 import { createDocument } from 'zod-openapi';
 import { z } from 'zod';
 import {
+  accountExportSchema,
   adminListUrlsQuerySchema,
   analyticsQuerySchema,
   authResponseSchema,
   banUrlSchema,
+  changePasswordSchema,
   createApiKeySchema,
   createUrlSchema,
+  deleteAccountSchema,
   listUrlsQuerySchema,
   loginSchema,
   publicUserSchema,
@@ -200,6 +203,61 @@ export const openApiDocument = createDocument({
           '200': {
             description: 'Current user',
             content: { 'application/json': { schema: ok(publicUserSchema) } },
+          },
+          '401': errorResponse('Not authenticated'),
+        },
+      },
+      delete: {
+        tags: ['Auth'],
+        summary: 'Permanently delete the account',
+        description:
+          'Requires the current password, even with a valid session. Hard-deletes ' +
+          'the account with every link, click, API key and session it owns, and ' +
+          'stops its links redirecting immediately. Session only — API keys are rejected.',
+        security: [{ bearerAuth: [] }],
+        requestBody: { content: { 'application/json': { schema: deleteAccountSchema } } },
+        responses: {
+          '204': { description: 'Deleted' },
+          '400': errorResponse('Missing or incorrect password'),
+          '401': errorResponse('Not authenticated'),
+          '429': errorResponse('Rate limited'),
+        },
+      },
+    },
+
+    '/auth/me/password': {
+      post: {
+        tags: ['Auth'],
+        summary: 'Change the password',
+        description:
+          'Revokes every existing session and starts a fresh one for the caller, so ' +
+          'other devices are signed out. Session only.',
+        security: [{ bearerAuth: [] }],
+        requestBody: { content: { 'application/json': { schema: changePasswordSchema } } },
+        responses: {
+          '200': {
+            description: 'Changed; new session issued',
+            content: { 'application/json': { schema: ok(authResponseSchema) } },
+          },
+          '400': errorResponse('Incorrect current password, or new password fails the policy'),
+          '401': errorResponse('Not authenticated'),
+          '429': errorResponse('Rate limited'),
+        },
+      },
+    },
+
+    '/auth/me/export': {
+      get: {
+        tags: ['Auth'],
+        summary: 'Download a copy of your data',
+        description:
+          'Returns a JSON attachment with the account, its links (including deleted ' +
+          'ones), sessions and API key metadata. Never contains credentials. Session only.',
+        security: [{ bearerAuth: [] }],
+        responses: {
+          '200': {
+            description: 'The export file',
+            content: { 'application/json': { schema: accountExportSchema } },
           },
           '401': errorResponse('Not authenticated'),
         },
