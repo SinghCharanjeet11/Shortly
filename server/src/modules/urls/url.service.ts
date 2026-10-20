@@ -24,6 +24,7 @@ import { urlCache } from './url.cache.js';
 import { shortCodeGenerator } from '../../utils/shortCode/index.js';
 import { validateDestinationUrl } from '../../utils/urlValidator.js';
 import { hashPassword, verifyPassword } from '../../utils/password.js';
+import { enqueueLinkPreview } from '../../queue/taskQueue.js';
 import {
   AliasReservedError,
   AliasTakenError,
@@ -155,6 +156,28 @@ async function createWithGeneratedCode(base: UrlBaseData): Promise<UrlResponse> 
   throw new InternalError('Could not generate a unique short code');
 }
 
+/**
+ * Inserts with a caller-chosen alias.
+ *
+ * A custom alias has no fallback: if it was taken in the moment between the
+ * availability check and this insert, the correct answer is a 409, not a random
+ * substitute code the user never asked for.
+ */
+async function createWithAlias(base: UrlBaseData, alias: string): Promise<UrlResponse> {
+  try {
+    const created = await urlRepository.create({ ...base, shortCode: alias });
+
+    // Clears any negative entry left by someone probing this alias before it
+    // existed — otherwise the brand-new link would 404 until that TTL lapsed.
+    await urlCache.invalidate(created.shortCode);
+
+    return toUrlResponse(created);
+  } catch (error) {
+    if (isUniqueConstraintError(error)) throw new AliasTakenError(alias);
+    throw error;
+  }
+}
+
 export const urlService = {
   /**
    * Creates a short link.
@@ -196,25 +219,19 @@ export const urlService = {
       passwordHash: input.password ? await hashPassword(input.password) : null,
     };
 
-    if (input.customAlias) {
-      // A custom alias has no fallback: if it was taken in the moment between
-      // our check and this insert, the correct answer is a 409, not a random
-      // substitute code the user never asked for.
-      try {
-        const created = await urlRepository.create({ ...base, shortCode: input.customAlias });
+    const created = input.customAlias
+      ? await createWithAlias(base, input.customAlias)
+      : await createWithGeneratedCode(base);
 
-        // Clears any negative entry left by someone probing this alias before it
-        // existed — otherwise the brand-new link would 404 until that TTL lapsed.
-        await urlCache.invalidate(created.shortCode);
+    /**
+     * Previews are for signed-in links only. Their titles show up on a dashboard;
+     * an anonymous link's never appear anywhere. Fetching for anonymous creates
+     * would also hand every visitor a way to make our server request arbitrary
+     * URLs at the anonymous rate limit, for no benefit to anyone.
+     */
+    if (userId && !base.title) enqueueLinkPreview(created.id);
 
-        return toUrlResponse(created);
-      } catch (error) {
-        if (isUniqueConstraintError(error)) throw new AliasTakenError(input.customAlias);
-        throw error;
-      }
-    }
-
-    return createWithGeneratedCode(base);
+    return created;
   },
 
   /** Exposed so tests can exercise the collision-retry loop directly. */

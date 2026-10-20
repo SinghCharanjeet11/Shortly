@@ -173,6 +173,21 @@ export const urlRepository = {
     });
   },
 
+  /**
+   * Sets a title only if the link still has none.
+   *
+   * The condition lives in the `WHERE`, not in a prior read, because the preview
+   * fetch takes seconds — long enough for the owner to type a title of their
+   * own. A read-then-write would overwrite it; this cannot.
+   */
+  async setTitleIfEmpty(id: string, title: string): Promise<boolean> {
+    const result = await prisma.url.updateMany({
+      where: { id, title: null, deletedAt: null },
+      data: { title },
+    });
+    return result.count > 0;
+  },
+
   /** Escape hatch for queries not worth wrapping. Keeps Prisma types internal. */
   async count(where: Prisma.UrlWhereInput): Promise<number> {
     return prisma.url.count({ where });

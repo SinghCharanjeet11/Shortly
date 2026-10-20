@@ -91,6 +91,19 @@ const envSchema = z.object({
     .default('false')
     .transform((value) => value === 'true'),
 
+  /**
+   * Fetch each new link's destination to fill in its title.
+   *
+   * On by default — it is what makes a dashboard readable — but it is the one
+   * feature that makes this server request arbitrary third-party URLs, so an
+   * operator who wants no outbound traffic at all can turn it off here. The
+   * fetch itself is SSRF-hardened either way; see `utils/safeFetch.ts`.
+   */
+  LINK_PREVIEW_ENABLED: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((value) => value === 'true'),
+
   // --- Short codes -------------------------------------------------------
   SHORT_CODE_STRATEGY: z.enum(['random', 'hash']).default('random'),
   SHORT_CODE_LENGTH: z.coerce.number().int().min(4).max(16).default(SHORT_CODE_LENGTH),

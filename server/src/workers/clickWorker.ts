@@ -28,7 +28,7 @@ import { CLICK_QUEUE_NAME, QUEUE_PREFIX, type ClickJobData } from '../queue/clic
 import { prisma, disconnectDatabase } from '../db/prisma.js';
 import { parseUserAgent, normalizeReferrer } from '../utils/userAgent.js';
 import { flushPendingClickCounts } from '../modules/analytics/clickCounter.js';
-import { runMaintenance } from './maintenance.js';
+import { startTaskWorker } from './taskWorker.js';
 import { env } from '../config/env.js';
 import { logger } from '../common/logger.js';
 
@@ -74,6 +74,9 @@ function toClickRow(data: ClickJobData) {
     clickedAt: new Date(data.clickedAt),
     ipHash: data.ipHash,
     country: data.country,
+    // `?? null` because jobs enqueued by an API version predating city capture
+    // may still be waiting in the queue when this worker version starts.
+    city: data.city ?? null,
     referrer: normalizeReferrer(data.referrer),
     deviceType: ua.deviceType,
     browser: ua.browser,
@@ -168,23 +171,14 @@ const counterTimer = setInterval(() => {
 }, COUNTER_FLUSH_INTERVAL_MS);
 
 /**
- * Housekeeping: expire stale links, purge dead refresh tokens.
+ * Background tasks — hourly maintenance and link previews — run from the same
+ * process on their own queue. See `taskWorker.ts`; maintenance used to be a
+ * `setInterval` here, which would have run once per replica.
  *
- * Runs on a plain interval rather than a BullMQ repeatable job. With a single
- * worker that is simply less machinery for the same result; if the worker is
- * ever scaled past one replica, this should move to a repeatable job so BullMQ
- * guarantees exactly one execution per interval across all of them. Noted in
- * docs/DESIGN.md.
+ * Top-level await is fine: this file is the process entrypoint, and a worker
+ * that cannot register its schedule should fail at boot, visibly.
  */
-const MAINTENANCE_INTERVAL_MS = 3_600_000; // hourly
-
-const maintenanceTimer = setInterval(() => {
-  void runMaintenance();
-}, MAINTENANCE_INTERVAL_MS);
-
-// Run once shortly after boot, so a restart clears any backlog that built up
-// while the worker was down instead of waiting a full hour.
-const initialMaintenance = setTimeout(() => void runMaintenance(), 10_000);
+const closeTaskWorker = await startTaskWorker();
 
 /**
  * Graceful shutdown.
@@ -197,10 +191,9 @@ async function shutdown(signal: string): Promise<void> {
   logger.info({ signal }, 'click worker shutting down');
 
   clearInterval(counterTimer);
-  clearInterval(maintenanceTimer);
-  clearTimeout(initialMaintenance);
 
   try {
+    await closeTaskWorker();
     await worker.close();
     await flush();
     await flushPendingClickCounts();
