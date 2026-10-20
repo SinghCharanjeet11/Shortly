@@ -13,6 +13,24 @@ short-code engine.
 
 ---
 
+## Features
+
+- **Shorten** with or without an account; custom aliases, bulk create, and `Idempotency-Key`
+  support so a retried request never creates a duplicate.
+- **Control** each link: expiry, click limits, password protection, enable/disable, and editing
+  everything after creation. Visitors opening a protected link in a browser land on an unlock page.
+- **Analytics** per link and per account: clicks over time, unique visitors, countries, cities,
+  referrers, devices and browsers, with bots excluded by default and CSV export.
+- **Link previews** — the worker fetches each new link's page title through an SSRF-hardened
+  fetcher that checks addresses at connect time (see `docs/DESIGN.md` §6).
+- **UTM campaign builder** in the create form, and QR codes (PNG/SVG) for every link.
+- **API keys** for scripts, with OpenAPI docs at `/api/docs`.
+- **Your data**: change password (signs out other devices), download a full JSON export, or
+  permanently delete the account and everything it owns.
+- **Admin console** for platform stats and link moderation.
+
+---
+
 ## Why this project is built the way it is
 
 Shortly is **read-optimised**: a link is created once and opened many times, roughly a 100:1
@@ -92,19 +110,29 @@ curl http://localhost:4000/health
 
 ## Commands
 
-| Command                | What it does                                          |
-| ---------------------- | ----------------------------------------------------- |
-| `npm run dev`          | Shared package (watch) + API with hot reload          |
-| `npm run build`        | Builds every workspace in dependency order (`tsc -b`) |
-| `npm run typecheck`    | Type-checks the whole monorepo                        |
-| `npm run lint`         | ESLint with **type-aware** rules                      |
-| `npm run lint:fix`     | Auto-fix what ESLint can                              |
-| `npm run format`       | Prettier over the repo                                |
-| `npm test`             | Runs each workspace's tests                           |
-| `npm run docker:up`    | Start Postgres + Redis                                |
-| `npm run docker:down`  | Stop them                                             |
-| `npm run docker:reset` | **Destroys volumes** and starts clean                 |
-| `npm run docker:logs`  | Tail container logs                                   |
+| Command                                           | What it does                                          |
+| ------------------------------------------------- | ----------------------------------------------------- |
+| `npm run dev`                                     | Shared package (watch) + API with hot reload          |
+| `npm run build`                                   | Builds every workspace in dependency order (`tsc -b`) |
+| `npm run typecheck`                               | Type-checks the whole monorepo                        |
+| `npm run lint`                                    | ESLint with **type-aware** rules                      |
+| `npm run lint:fix`                                | Auto-fix what ESLint can                              |
+| `npm run format`                                  | Prettier over the repo                                |
+| `npm test`                                        | Runs each workspace's unit tests                      |
+| `npm run test:integration`                        | API against real Postgres + Redis (needs `docker:up`) |
+| `npm run test:e2e`                                | Playwright journeys in a real browser                 |
+| `npm run test:coverage:merged -w @shortly/server` | Unit + integration coverage, merged and gated         |
+| `npm run docker:up`                               | Start Postgres + Redis                                |
+| `npm run docker:down`                             | Stop them                                             |
+| `npm run docker:reset`                            | **Destroys volumes** and starts clean                 |
+| `npm run docker:logs`                             | Tail container logs                                   |
+
+---
+
+> **Port 6379 already taken?** Run Shortly's Redis elsewhere with `REDIS_PORT=6380 npm run
+docker:up`, then point the tests at it with `TEST_REDIS_URL=redis://localhost:6380` (and the app
+> with `REDIS_URL`). The integration setup flushes Redis between tests, so it refuses to run against
+> an instance holding keys Shortly did not write.
 
 ---
 

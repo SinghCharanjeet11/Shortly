@@ -179,11 +179,23 @@ Step 3 is the one usually missed. A hostname denylist alone is defeated by any a
 domain with an `A` record pointing at `169.254.169.254` — the cloud metadata endpoint, which on
 an unprotected instance hands out credentials.
 
-**Known limitation: DNS rebinding.** We resolve at validation time; a later fetch re-resolves, and
-the answer may differ. Closing this requires pinning the validated address and connecting to it
-directly with a custom agent (with `Host` preserved). It is not closed today because nothing
-currently fetches a destination — the risk becomes real the moment link-preview scraping or a
-Safe Browsing check is added, and that work must land with the pinning, not before.
+**DNS rebinding, and how the preview fetcher closes it.** Validation resolves at creation time;
+a later fetch re-resolves, and an attacker controlling DNS can make the second answer
+`127.0.0.1`. Link previews are the first feature that fetches a destination, so they landed with
+the fix rather than before it: `utils/safeFetch.ts` opens every socket through a custom `lookup`
+that resolves the name and **refuses the connection if any returned address is private**. The
+address that passed the check is the address dialled — there is no second resolution to race.
+Every redirect hop is re-validated the same way (a public page answering
+`302 → http://169.254.169.254/` is the other classic route in), sockets are never pooled, and the
+fetch is capped at 5 seconds, 256 KB decompressed, three redirects, HTML only. A refusal is logged
+as a security event and deliberately **not retried**, since retrying is what an attacker timing a
+DNS flip would want.
+
+Previews run only for signed-in links. Anonymous creates would otherwise let any visitor make the
+server request arbitrary URLs at the anonymous rate limit, for titles nobody ever sees. Favicons
+are deliberately not fetched: rendering a third-party image in the dashboard would report each
+dashboard viewer's IP to the destination site and require opening the SPA's `img-src` to the
+whole internet.
 
 ### Why argon2id over bcrypt
 
@@ -258,16 +270,17 @@ minutes and the failure mode is a duplicate link, not corruption.
 
 Every item the code defers to this document, with the actual answer.
 
-| #   | Limitation                                                                           | Where                                      | The migration path                                                                                                                                                                                                                                                                                                                 |
-| --- | ------------------------------------------------------------------------------------ | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | **Offset pagination degrades on deep pages** — the database still scans skipped rows | `common.schema.ts`                         | Correct today because the dashboard lists one user's bounded set. If a listing ever goes global, move to cursor pagination keyed on `(created_at, id)`; the index already sorts that way                                                                                                                                           |
-| 2   | **Search is an ILIKE scan**                                                          | `url.repository.ts`, `admin.repository.ts` | Fine for one user's links; the admin listing scans the whole table. Add a GIN trigram index (`pg_trgm`) on `original_url` and `title` before that listing meets real volume                                                                                                                                                        |
-| 3   | **DNS rebinding between validation and fetch**                                       | `urlValidator.ts`                          | Pin the resolved address and connect to it with a custom agent. Must land _with_ any feature that fetches a destination, not after                                                                                                                                                                                                 |
-| 4   | **Maintenance runs on a plain interval**                                             | `clickWorker.ts`                           | Correct for one worker. Past one replica, every replica would run the sweep — move to a BullMQ repeatable job so exactly one execution per interval is guaranteed                                                                                                                                                                  |
-| 5   | **Coverage thresholds look low**                                                     | `vitest.config.ts`                         | The global number covers the unit suite only; controllers, repositories and the cache are covered by integration tests instead, so their unit coverage is ~0 _by design_. Per-file thresholds guard the security-critical pure logic. The honest fix is a merged report — separate `reportsDirectory` per suite, then a merge step |
-| 6   | **Analytics are eventually consistent**                                              | queue design                               | Intentional. The click _cap_ is exact via the Redis counter; the _dashboard_ is not, which is the right trade                                                                                                                                                                                                                      |
-| 7   | **Partial index on `expires_at` not expressible in Prisma**                          | `schema.prisma`                            | Declared as a plain index. `WHERE expires_at IS NOT NULL` would be narrower — apply as raw SQL in a migration when the table justifies it                                                                                                                                                                                          |
-| 8   | **Not deployed**                                                                     | —                                          | Every image builds and the full stack runs under `docker-compose.prod.yml`; there is no public URL yet                                                                                                                                                                                                                             |
+| #   | Limitation                                                                           | Where                                      | The migration path                                                                                                                                                                                                                                                          |
+| --- | ------------------------------------------------------------------------------------ | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | **Offset pagination degrades on deep pages** — the database still scans skipped rows | `common.schema.ts`                         | Correct today because the dashboard lists one user's bounded set. If a listing ever goes global, move to cursor pagination keyed on `(created_at, id)`; the index already sorts that way                                                                                    |
+| 2   | **Search is an ILIKE scan**                                                          | `url.repository.ts`, `admin.repository.ts` | Fine for one user's links; the admin listing scans the whole table. Add a GIN trigram index (`pg_trgm`) on `original_url` and `title` before that listing meets real volume                                                                                                 |
+| 3   | ~~DNS rebinding between validation and fetch~~ — **resolved**                        | `safeFetch.ts`                             | Addresses are checked at connect time by a pinned `lookup`, on every redirect hop. See §6                                                                                                                                                                                   |
+| 4   | ~~Maintenance runs on a plain interval~~ — **resolved**                              | `taskWorker.ts`                            | Now a BullMQ job scheduler on its own `tasks` queue: one execution per interval however many worker replicas run, upserted idempotently by each on boot                                                                                                                     |
+| 5   | ~~Coverage thresholds look low~~ — **resolved**                                      | `scripts/merge-coverage.mjs`               | Each suite writes its own report; `npm run test:coverage:merged` merges them and gates on the union (~87% lines overall, ~93% on services). The unit gate stays, scoped to the pure logic it can see                                                                        |
+| 6   | **Analytics are eventually consistent**                                              | queue design                               | Intentional. The click _cap_ is exact via the Redis counter; the _dashboard_ is not, which is the right trade                                                                                                                                                               |
+| 7   | **Partial index on `expires_at` not expressible in Prisma**                          | `schema.prisma`                            | Declared as a plain index. `WHERE expires_at IS NOT NULL` would be narrower — apply as raw SQL in a migration when the table justifies it                                                                                                                                   |
+| 8   | **City needs an edge that sends it**                                                 | `utils/geo.ts`                             | Read from `cf-ipcity`, `x-vercel-ip-city` or `cloudfront-viewer-city`. Behind a plain load balancer (Railway, a bare VM) every click is "Unknown" — put Cloudflare in front with "Add visitor location headers" enabled, or implement `resolveCity` against a GeoIP dataset |
+| 9   | **Visiting a protected link costs a click before the password is entered**           | `redirect.controller.ts`                   | The cap is checked (and counted) before the password, so the guard order cannot become an oracle. A correct unlock counts again. Fixing it means reserving the click and confirming it on unlock — worth doing only if capped _and_ protected links become common           |
 
 ---
 
@@ -298,14 +311,23 @@ irreversible in practice.
 
 Honest notes, not a victory lap.
 
-- **The shared package should build on install.** Its types come from `dist/`, which is gitignored,
-  so a fresh clone fails `lint` and `test` until something builds it. CI now builds it explicitly
-  in every job that needs it, but a `postinstall` on the package would fix the developer
-  experience too.
-- **`city` is in the schema and never populated.** Country comes from edge headers (see
-  `utils/geo.ts`, which explains why bundling MaxMind was rejected); city needs a real GeoIP
-  dataset. The column should either be filled or dropped — a schema that promises data it never
-  holds is a small lie that outlives everyone who knew about it.
+- **The shared package should have built on install from the start.** Its types come from
+  `dist/`, which is gitignored, so a fresh clone failed `lint` and `test` until something built it.
+  A root `postinstall` (`scripts/build-shared.mjs`) now does, skipping itself in Docker dependency
+  layers and production installs where it cannot run.
+- **`city` sat in the schema, never populated, for most of the build.** It is now read from the
+  same edge headers as country (see `utils/geo.ts`), validated and length-capped because a header
+  is attacker-controlled input that ends up rendered in a dashboard. A schema that promises data
+  it never holds is a small lie that outlives everyone who knew about it; it should have been
+  filled or dropped the day it was added.
+- **Two features were broken in the browser while every test passed.** QR images and CSV export
+  pointed `<img src>` and `<a href>` at endpoints that need the bearer token, which browsers never
+  attach to either, so users got a broken image and a downloaded error envelope. And a visitor
+  opening a password-protected link received raw JSON with no way to reach the unlock page. The
+  API tests were right — the endpoints worked — and nothing exercised them the way a browser
+  does. Both are now fetched through the authenticated client, protected links redirect browsers
+  to `/unlock/:code`, and the E2E suite asserts that the QR image actually _decodes_, because a
+  visibility check passes against a broken-image icon.
 - **Integration coverage was uneven, and the gap was in exactly the wrong place.** Auth and links
   had suites from the start; QR, bulk create, API keys, expiry, click caps, password protection and
   CSV export had only unit tests of their schemas and helpers — which prove the _shape_ is right
