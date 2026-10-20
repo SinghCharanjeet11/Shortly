@@ -51,7 +51,11 @@ COPY server/prisma ./server/prisma
 #
 # `npm ci` over `npm install`: it installs exactly what the lockfile pins and
 # errors if the lockfile is out of date, which is what a reproducible build needs.
-RUN npm pkg delete scripts.prepare && npm ci
+# The root `postinstall` (which builds packages/shared) is stripped too: its
+# script is not copied into this layer, and the shared package is built
+# explicitly below once its sources are. `npm pkg delete` edits only the root
+# manifest, so the server's own `postinstall` (prisma generate) still runs.
+RUN npm pkg delete scripts.prepare scripts.postinstall && npm ci
 
 # Sources, in dependency order.
 COPY tsconfig.base.json tsconfig.json ./

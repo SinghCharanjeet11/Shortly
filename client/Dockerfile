@@ -26,7 +26,11 @@ COPY client/package.json ./client/
 COPY server/prisma ./server/prisma
 
 # `prepare` (husky) needs a .git directory that images do not have.
-RUN npm pkg delete scripts.prepare && npm ci
+# The root `postinstall` (which builds packages/shared) is stripped too: its
+# script is not copied into this layer, and the shared package is built
+# explicitly below once its sources are. `npm pkg delete` edits only the root
+# manifest, so the server's own `postinstall` (prisma generate) still runs.
+RUN npm pkg delete scripts.prepare scripts.postinstall && npm ci
 
 COPY tsconfig.base.json tsconfig.json ./
 COPY packages ./packages
@@ -46,7 +50,14 @@ RUN npm run build --workspace @shortly/client
 FROM nginx:alpine AS runtime
 
 COPY --from=builder /app/client/dist /usr/share/nginx/html
-COPY client/nginx.conf /etc/nginx/conf.d/default.conf
+# Into templates/, not conf.d/: the image's entrypoint renders every
+# `*.template` here into conf.d/ with envsubst before nginx starts, which is how
+# the API's address becomes configurable per platform.
+COPY client/nginx.conf /etc/nginx/templates/default.conf.template
+
+# Defaults for the template. The filter restricts substitution to our own
+# variables, so nothing in the environment can ever rewrite an nginx `$var`.
+ENV API_UPSTREAM=api:4000     NGINX_ENVSUBST_FILTER=^API_
 # Included per static location by the config above. The path here is the one
 # those `include` directives name — change one and you must change the other, and
 # nginx fails to start rather than serving unprotected, which is the good outcome.
