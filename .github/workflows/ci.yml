@@ -143,8 +143,19 @@ jobs:
       - name: Build shared package
         run: npx tsc -b packages/shared
 
-      - name: Integration tests
-        run: npm run test:integration --workspace @shortly/server
+      # Runs the unit suite again too (seconds, no services), because the merged
+      # report needs both suites' coverage from the same checkout. The merge
+      # step enforces the real coverage gate — the unit job's own thresholds
+      # can only see the pure-logic slice of the codebase.
+      - name: Integration tests with merged coverage
+        run: npm run test:coverage:merged --workspace @shortly/server
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage-merged
+          path: server/coverage/merged
+          retention-days: 7
 
   # ---------------------------------------------------------------------------
   # Build — application and images

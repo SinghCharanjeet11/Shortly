@@ -81,7 +81,9 @@ export default tseslint.config(
   //    than merging it, so writing `rules: { ... }` after the preset spread would
   //    silently discard everything the preset turned off.
   {
-    files: ['**/*.config.js', '**/*.config.mjs', '**/*.config.ts'],
+    // `scripts/` holds plain Node tooling run by npm hooks, outside every
+    // tsconfig for the same reason.
+    files: ['**/*.config.js', '**/*.config.mjs', '**/*.config.ts', '**/scripts/**/*.mjs'],
     ...tseslint.configs.disableTypeChecked,
     rules: {
       ...tseslint.configs.disableTypeChecked.rules,

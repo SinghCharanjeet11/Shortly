@@ -35,6 +35,8 @@
     "docker:reset": "docker compose down -v && docker compose up -d",
     "docker:logs": "docker compose logs -f",
     "prepare": "husky",
+    "//postinstall": "Builds packages/shared so a fresh clone lints and tests without a manual build step. Skips itself where it cannot run (Docker dependency layers, production installs) — see scripts/build-shared.mjs.",
+    "postinstall": "node scripts/build-shared.mjs",
     "//deps-note": "TypeScript is pinned to 6.x deliberately. TS 7 is released, but typescript-eslint@8 declares a peer range of <6.1.0 — upgrading would silently disable type-aware linting, which is where no-floating-promises comes from. Revisit when typescript-eslint ships TS 7 support.",
     "dev:api": "concurrently -n shared,server,worker -c magenta,cyan,yellow \"npm run dev -w @shortly/shared\" \"npm run dev -w @shortly/server\" \"npm run worker -w @shortly/server\"",
     "test:e2e": "playwright test",

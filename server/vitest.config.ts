@@ -1,4 +1,5 @@
 import { defineConfig } from 'vitest/config';
+import { coverageScope } from './coverage.config.js';
 
 export default defineConfig({
   test: {
@@ -50,15 +51,11 @@ export default defineConfig({
     },
 
     coverage: {
-      provider: 'v8',
-      include: ['src/**/*.ts'],
-      exclude: [
-        'src/generated/**', // machine-written Prisma Client
-        'src/**/*.d.ts',
-        'src/server.ts', // process bootstrap; exercised by running the app, not unit tests
-        'src/workers/**', // long-running processes, covered by integration tests
-      ],
-      reporter: ['text', 'html', 'lcov'],
+      ...coverageScope,
+      // Its own directory, so the integration run cannot overwrite it and the
+      // merge step can read both. `json` is the format the merge consumes.
+      reportsDirectory: 'coverage/unit',
+      reporter: ['text', 'html', 'lcov', 'json'],
 
       /**
        * ## Why the global numbers look low
@@ -70,10 +67,11 @@ export default defineConfig({
        * asserting it works. Their unit coverage is therefore ~0 by design, and
        * that drags the global average down.
        *
-       * Merging the two reports (`--coverage.reportsDirectory` per suite, then
-       * a merge step) would give a truer figure. Noted in docs/DESIGN.md as the
-       * improvement; the per-file thresholds below are what actually protect
-       * the code that matters in the meantime.
+       * The truer figure comes from merging both suites:
+       * `npm run test:coverage:merged` writes it to `coverage/merged` and
+       * enforces its own thresholds (see `scripts/merge-coverage.mjs`). The
+       * per-file thresholds below still guard the security-critical pure logic
+       * on every unit run, which needs no database.
        *
        * Every number is set just under the current measurement, so a real
        * regression fails CI. Aspirational thresholds nobody can meet get
@@ -81,18 +79,18 @@ export default defineConfig({
        */
       thresholds: {
         /**
-         * Ratcheted after the metrics and security suites landed.
+         * Ratcheted after the link-preview, city and account suites landed.
          *
-         * Measured 21.22 lines / 18.35 functions / 26.71 branches / 22.05
+         * Measured 26.39 lines / 22.25 functions / 32.13 branches / 26.91
          * statements, so each sits just below its actual. Leaving them at the
-         * old 20/16/25/20 would have meant new tests raised real coverage while
+         * old 21/18/26/21 would have meant new tests raised real coverage while
          * the gate stayed where it was — and a gate with slack in it stops being
          * a gate. Raise these whenever coverage genuinely improves.
          */
-        lines: 21,
-        functions: 18,
-        branches: 26,
-        statements: 21,
+        lines: 26,
+        functions: 22,
+        branches: 32,
+        statements: 26,
 
         /**
          * The modules that must not regress, whatever the global average does.

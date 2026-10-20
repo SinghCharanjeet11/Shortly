@@ -1,4 +1,5 @@
 import { defineConfig } from 'vitest/config';
+import { coverageScope } from './coverage.config.js';
 
 /**
  * Integration tests — run against **real** Postgres and Redis.
@@ -40,13 +41,23 @@ export default defineConfig({
 
     setupFiles: ['./tests/integration/setup.ts'],
 
+    // Only collected with `--coverage`. JSON alone: this report exists to be
+    // merged with the unit one, not read on its own.
+    coverage: {
+      ...coverageScope,
+      reportsDirectory: 'coverage/integration',
+      reporter: ['json', 'text-summary'],
+    },
+
     env: {
       NODE_ENV: 'test',
       // A SEPARATE database. Pointing at the dev one would let a test truncate
       // the data you were looking at in the UI.
       DATABASE_URL:
         'postgresql://shortly:shortly_dev_password@localhost:5433/shortly_test?schema=public',
-      REDIS_URL: 'redis://localhost:6379',
+      // Overridable because 6379 is often taken by another project's Redis.
+      // The setup refuses to flush an instance holding foreign keys either way.
+      REDIS_URL: process.env['TEST_REDIS_URL'] ?? 'redis://localhost:6379',
       BASE_URL: 'http://localhost:4000',
       CLIENT_URL: 'http://localhost:5173',
       JWT_ACCESS_SECRET: 'integration-test-access-secret-at-least-32-chars',
