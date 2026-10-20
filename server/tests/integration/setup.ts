@@ -64,6 +64,28 @@ beforeAll(() => {
   });
 });
 
+/**
+ * Refuse to run against a Redis that holds anything but Shortly's own keys.
+ *
+ * `beforeEach` below runs `FLUSHDB`. The database guard above protects Postgres,
+ * but Redis had no equivalent — and port 6379 is the most contended port on a
+ * developer machine. Another project's Redis (or a Redis-compatible store such
+ * as FalkorDB) answering there would be silently wiped on the first test.
+ * Every key this application writes starts with `shortly:`, so one foreign key
+ * is proof the URL points somewhere it should not.
+ */
+beforeAll(async () => {
+  const [, sample] = await redis.scan('0', 'COUNT', 1000);
+  const foreign = sample.find((key) => !key.startsWith('shortly:'));
+  if (foreign) {
+    throw new Error(
+      `Refusing to run integration tests: Redis at ${process.env['REDIS_URL'] ?? '(unset)'} ` +
+        `holds a key Shortly did not write ("${foreign}"), and the suite flushes it. ` +
+        'Point TEST_REDIS_URL at a dedicated instance.',
+    );
+  }
+});
+
 beforeEach(async () => {
   /**
    * Truncate rather than delete, and in one statement.
