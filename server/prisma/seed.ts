@@ -18,23 +18,62 @@
 
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../src/generated/prisma/client.js';
+import { hashPassword } from '../src/utils/password.js';
 
 const connectionString = process.env['DATABASE_URL'];
 if (!connectionString) {
   throw new Error('DATABASE_URL is not set — check the root .env file.');
 }
 
+/**
+ * Refuse to seed production. This is a hard stop, not a warning.
+ *
+ * The seed creates an account with the `ADMIN` role and a password published in
+ * this file, in a public repository. Against a real database that is a handed-out
+ * administrator account. It also upserts links on fixed short codes, so a
+ * mistaken run would overwrite whatever real links happened to hold them.
+ *
+ * Both checks matter independently. `NODE_ENV` catches a deliberate production
+ * run; the database-name check catches the likelier accident — a developer with
+ * a production `DATABASE_URL` exported in their shell, where `NODE_ENV` is still
+ * `development` and every other safeguard is looking the other way.
+ */
+if (process.env['NODE_ENV'] === 'production') {
+  throw new Error(
+    'Refusing to seed: NODE_ENV is production. This seed creates an ADMIN account with a published password.',
+  );
+}
+
+if (/prod/i.test(connectionString)) {
+  throw new Error(
+    `Refusing to seed: DATABASE_URL looks like a production database (${connectionString.replace(/:[^:@]*@/, ':***@')}).`,
+  );
+}
+
 const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
 
 /**
- * A placeholder argon2id hash for the password `Password123`.
+ * The password every seeded account shares.
  *
- * Hardcoded rather than computed because the seed must not depend on the auth
- * module, which does not exist until Phase 3. Phase 3 replaces this with a real
- * call to the hashing service. It is development-only data and never ships.
+ * Development-only, and the seed refuses to run against production (see the
+ * guard in `main`), so a well-known value here is a convenience rather than a
+ * credential.
  */
-const DEMO_PASSWORD_HASH =
-  '$argon2id$v=19$m=65536,t=3,p=4$c2hvcnRseWRldnNlZWQ$PLACEHOLDER_REPLACED_IN_PHASE_3';
+const DEMO_PASSWORD = 'Password123';
+
+/**
+ * Hashed with the real hashing service.
+ *
+ * This used to be a hardcoded string ending `PLACEHOLDER_REPLACED_IN_PHASE_3`,
+ * written when the auth module did not exist yet — and never replaced once it
+ * did. The effect was quiet and total: the hash was not a valid argon2 digest,
+ * so every seeded account failed verification and nobody could log in as the
+ * demo or admin user. Seeding appeared to succeed, which is why it survived.
+ *
+ * Computed once and reused, because argon2id is deliberately expensive; hashing
+ * per row would make the seed noticeably slow for no benefit.
+ */
+const DEMO_PASSWORD_HASH = await hashPassword(DEMO_PASSWORD);
 
 /** Deterministic short codes so seeded links are stable across resets. */
 const SEED_CODES = {
@@ -55,7 +94,15 @@ async function main(): Promise<void> {
   // --- Users -------------------------------------------------------------
   const demoUser = await prisma.user.upsert({
     where: { email: 'demo@shortly.dev' },
-    update: {},
+    /**
+     * The password is refreshed on every run, rather than `update: {}`.
+     *
+     * An empty update makes the seed a no-op for an account that already exists,
+     * which is exactly what hid the placeholder-hash bug: re-seeding reported
+     * success and left the unusable credential in place. Rewriting the hash means
+     * re-running the seed genuinely repairs a broken login.
+     */
+    update: { passwordHash: DEMO_PASSWORD_HASH },
     create: {
       email: 'demo@shortly.dev',
       name: 'Demo User',
@@ -67,7 +114,9 @@ async function main(): Promise<void> {
 
   const adminUser = await prisma.user.upsert({
     where: { email: 'admin@shortly.dev' },
-    update: {},
+    // Role as well as password: an account demoted by hand during testing is
+    // restored, so the admin console is always reachable after a seed.
+    update: { passwordHash: DEMO_PASSWORD_HASH, role: 'ADMIN' },
     create: {
       email: 'admin@shortly.dev',
       name: 'Admin User',
