@@ -45,6 +45,30 @@ describe('password-protected links', () => {
     );
   });
 
+  it('rate limits unlock attempts, so a link password cannot be brute-forced', async () => {
+    const user = await createTestUser();
+    const link = await createLink(user, {
+      originalUrl: 'https://example.com/guarded',
+      password: 'linkPassword123',
+    });
+
+    const first = await request(app)
+      .post(`/${link.shortCode}/unlock`)
+      .send({ password: 'guess-1' })
+      .expect(401);
+    const second = await request(app)
+      .post(`/${link.shortCode}/unlock`)
+      .send({ password: 'guess-2' })
+      .expect(401);
+
+    // Each guess spends from the login allowance, wrong ones included.
+    const limit = Number(first.headers['x-ratelimit-limit']);
+    expect(limit).toBeGreaterThan(0);
+    expect(Number(second.headers['x-ratelimit-remaining'])).toBe(
+      Number(first.headers['x-ratelimit-remaining']) - 1,
+    );
+  });
+
   it('never returns the password hash', async () => {
     const user = await createTestUser();
     const link = await createLink(user, {

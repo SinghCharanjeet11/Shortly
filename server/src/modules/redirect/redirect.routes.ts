@@ -17,6 +17,7 @@
 import { Router } from 'express';
 import { unlockUrlSchema } from '@shortly/shared';
 import { validate } from '../../middleware/validate.js';
+import { rateLimit } from '../../middleware/rateLimit.js';
 import { redirectController } from './redirect.controller.js';
 
 export const redirectRoutes = Router();
@@ -32,6 +33,15 @@ export const redirectRoutes = Router();
  */
 
 // Registered before the bare `/:code` so the two-segment path wins.
-redirectRoutes.post('/:code/unlock', validate(unlockUrlSchema, 'body'), redirectController.unlock);
+//
+// Rate limited on the login tier: each request is a password guess, and
+// without a limit a protected link could be brute-forced at whatever rate
+// Argon2id allows. Mounted before validation so malformed guesses count too.
+redirectRoutes.post(
+  '/:code/unlock',
+  rateLimit('auth'),
+  validate(unlockUrlSchema, 'body'),
+  redirectController.unlock,
+);
 
 redirectRoutes.get('/:code', redirectController.redirect);
