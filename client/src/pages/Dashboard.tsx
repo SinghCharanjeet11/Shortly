@@ -1,5 +1,10 @@
 /**
- * The dashboard: account stats, link creation, and the link list.
+ * The dashboard: how the links are doing, a new link, and the list.
+ *
+ * The screen's question is "how are my links doing?", so the biggest block is
+ * the last 30 days of clicks with the links that drew them, under a strip of
+ * the four account totals. Making a link is the most frequent job, so its form
+ * sits directly below, one field deep until it needs more.
  */
 
 import { useState, type FormEvent } from 'react';
@@ -8,28 +13,145 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { MAX_TITLE_LENGTH, MIN_PASSWORD_LENGTH, type UrlResponse } from '@shortly/shared';
 import { analyticsApi, urlsApi } from '../api/endpoints.js';
 import { ApiError } from '../api/client.js';
-import { Badge, Button, Card, EmptyState, ErrorMessage, Input, Spinner } from '../components/ui.js';
+import {
+  Badge,
+  Button,
+  ButtonLink,
+  Card,
+  ConfirmButton,
+  cx,
+  EmptyState,
+  ErrorMessage,
+  Icon,
+  Input,
+  Loading,
+  PageHeader,
+  PanelHeader,
+  SuccessNote,
+  useDebouncedValue,
+} from '../components/ui.js';
 import { CopyButton } from '../components/CopyButton.js';
+import { LineChart } from '../components/LineChart.js';
 import { buildUtmUrl, fromDateTimeLocal, UTM_FIELDS, type UtmParams } from '../lib/linkForm.js';
+import {
+  displayUrl,
+  formatNumber,
+  formatRelative,
+  linkStatus,
+  withScheme,
+} from '../lib/linkStatus.js';
+import { fillSeries } from '../lib/series.js';
 
-function StatCard({ label, value }: { label: string; value: number | string }) {
+// ---------------------------------------------------------------------------
+// Overview
+// ---------------------------------------------------------------------------
+
+function Overview() {
+  const overview = useQuery({
+    queryKey: ['overview'],
+    queryFn: () => analyticsApi.overview('30d'),
+  });
+
+  const data = overview.data;
+  const stats = [
+    ['Links', data?.totalLinks],
+    ['Active', data?.activeLinks],
+    ['Clicks, all time', data?.totalClicks],
+    ['Clicks, last 30 days', data?.clicksInRange],
+  ] as const;
+
+  const series = data ? fillSeries(data.timeSeries, '30d') : [];
+  // A link nobody opened is not "most opened"; the API ranks those too.
+  const top = data ? data.topLinks.filter((link) => link.clicks > 0).slice(0, 6) : [];
+
   return (
-    <Card>
-      <p className="text-sm text-muted dark:text-slate-400">{label}</p>
-      <p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p>
-    </Card>
+    <div className="space-y-4">
+      {/* One container divided by lines, label over value: figures, not tiles. */}
+      <dl className="bg-surface border-line grid grid-cols-2 overflow-hidden rounded-xl border lg:grid-cols-4">
+        {stats.map(([label, value], i) => (
+          <div
+            key={label}
+            className={cx(
+              'border-line px-5 py-4',
+              i % 2 === 1 && 'border-l',
+              i >= 2 && 'border-t lg:border-t-0',
+              i === 2 && 'lg:border-l',
+            )}
+          >
+            <dt className="text-muted text-[13px]">{label}</dt>
+            <dd className="font-display tnum mt-1 text-[28px] leading-none font-extrabold">
+              {value === undefined ? <span className="text-muted">…</span> : formatNumber(value)}
+            </dd>
+          </div>
+        ))}
+      </dl>
+
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        <Card as="section" aria-labelledby="clicks-heading">
+          <PanelHeader
+            id="clicks-heading"
+            title="Clicks, last 30 days"
+            description="People only. Bots are counted separately on each link."
+          />
+          {overview.isPending ? (
+            <Loading className="h-[240px] items-center py-0" />
+          ) : overview.isError ? (
+            <ErrorMessage>Could not load your clicks.</ErrorMessage>
+          ) : (
+            <div className="relative">
+              <LineChart
+                points={series}
+                bucket="day"
+                label={`Clicks per day for the last 30 days, ${String(data?.clicksInRange ?? 0)} in total`}
+              />
+              {data?.clicksInRange === 0 && (
+                <p className="text-muted absolute inset-x-0 top-[38%] text-center text-sm">
+                  No clicks in the last 30 days. Share a link to see them arrive here.
+                </p>
+              )}
+            </div>
+          )}
+        </Card>
+
+        <Card as="section" aria-labelledby="top-heading">
+          <PanelHeader id="top-heading" title="Most opened" description="Last 30 days" />
+          {overview.isPending ? (
+            <Loading className="py-10" />
+          ) : top.length === 0 ? (
+            <p className="text-muted border-line rounded-lg border border-dashed px-4 py-8 text-center text-sm">
+              Your busiest links will be listed here.
+            </p>
+          ) : (
+            <ol className="space-y-1">
+              {top.map((link) => (
+                <li key={link.urlId}>
+                  <Link
+                    to={`/links/${link.urlId}`}
+                    className="hover:bg-sunken -mx-2 flex items-center gap-3 rounded-lg px-2 py-2"
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-semibold">
+                        /{link.shortCode}
+                      </span>
+                      {link.title && (
+                        <span className="text-muted block truncate text-[13px]">{link.title}</span>
+                      )}
+                    </span>
+                    <span className="tnum text-sm font-semibold">{formatNumber(link.clicks)}</span>
+                  </Link>
+                </li>
+              ))}
+            </ol>
+          )}
+        </Card>
+      </div>
+    </div>
   );
 }
 
-/** Derives the display state of a link from its fields. */
-function linkStatus(url: UrlResponse): { label: string; tone: 'success' | 'warning' | 'danger' } {
-  if (!url.isActive) return { label: 'Disabled', tone: 'danger' };
-  if (url.expiresAt && new Date(url.expiresAt) <= new Date())
-    return { label: 'Expired', tone: 'warning' };
-  if (url.maxClicks !== null && url.clickCount >= url.maxClicks)
-    return { label: 'Limit reached', tone: 'warning' };
-  return { label: 'Active', tone: 'success' };
-}
+// ---------------------------------------------------------------------------
+// Create
+// ---------------------------------------------------------------------------
 
 function CreateLinkForm() {
   const queryClient = useQueryClient();
@@ -40,13 +162,11 @@ function CreateLinkForm() {
   const [maxClicks, setMaxClicks] = useState('');
   const [password, setPassword] = useState('');
   const [utm, setUtm] = useState<UtmParams>({});
+  const [created, setCreated] = useState<UrlResponse | null>(null);
 
-  /**
-   * The destination with campaign parameters applied — what is actually sent,
-   * and shown to the user before they submit so nothing is a surprise.
-   */
-  const destination = buildUtmUrl(originalUrl, utm);
-  const hasUtm = destination !== originalUrl;
+  /** The destination with campaign parameters applied: what is actually sent. */
+  const destination = buildUtmUrl(withScheme(originalUrl), utm);
+  const hasUtm = destination !== withScheme(originalUrl);
 
   const reset = () => {
     setOriginalUrl('');
@@ -70,10 +190,11 @@ function CreateLinkForm() {
         ...(password && { password }),
       });
     },
-    onSuccess: () => {
+    onSuccess: (url) => {
       reset();
-      // Invalidate rather than manually inserting the new row: the server is the
-      // source of truth for the generated code, timestamps and counters.
+      setCreated(url);
+      // Invalidate rather than insert by hand: the server owns the generated
+      // code, timestamps and counters.
       void queryClient.invalidateQueries({ queryKey: ['urls'] });
       void queryClient.invalidateQueries({ queryKey: ['overview'] });
     },
@@ -83,18 +204,23 @@ function CreateLinkForm() {
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
+    setCreated(null);
     if (originalUrl.trim()) create.mutate();
   };
 
   return (
-    <Card>
+    <Card as="section" aria-labelledby="create-heading">
+      <PanelHeader id="create-heading" title="New link" />
       <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="grid gap-4 sm:grid-cols-[2fr_1fr]">
+        <div className="grid items-start gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto]">
           <Input
             name="originalUrl"
-            type="url"
+            type="text"
+            inputMode="url"
+            autoComplete="off"
+            spellCheck={false}
             label="Destination URL"
-            placeholder="https://example.com/page"
+            placeholder="https://example.com/a/long/page"
             value={originalUrl}
             onChange={(e) => {
               setOriginalUrl(e.target.value);
@@ -105,119 +231,146 @@ function CreateLinkForm() {
           <Input
             name="customAlias"
             label="Custom alias"
-            placeholder="optional"
+            placeholder="Optional, e.g. spring-26"
             value={customAlias}
             onChange={(e) => {
               setCustomAlias(e.target.value);
             }}
             error={error?.fieldError('customAlias')}
           />
+          <Button type="submit" isLoading={create.isPending} className="md:mt-[26px]">
+            Create link
+          </Button>
         </div>
 
         {/*
-          A native <details> rather than a hand-rolled toggle: it is keyboard- and
-          screen-reader-accessible for free, and keeps the common case — paste,
-          shorten — a single field.
+          Native <details>: keyboard- and screen-reader-accessible for free, and
+          the common case (paste, create) stays one field deep.
         */}
-        <details className="group rounded-xl border border-slate-200 dark:border-slate-800">
-          <summary className="cursor-pointer px-4 py-3 text-sm font-medium select-none">
-            More options
-            <span className="ml-2 font-normal text-muted dark:text-slate-400">
-              title, expiry, click limit, password
-            </span>
-          </summary>
-          <div className="grid gap-4 border-t border-slate-200 p-4 sm:grid-cols-2 dark:border-slate-800">
-            <Input
-              name="title"
-              label="Title"
-              placeholder="Filled in from the page if left blank"
-              value={title}
-              maxLength={MAX_TITLE_LENGTH}
-              onChange={(e) => {
-                setTitle(e.target.value);
-              }}
-              error={error?.fieldError('title')}
-            />
-            <Input
-              name="expiresAt"
-              type="datetime-local"
-              label="Expires"
-              value={expiresAt}
-              onChange={(e) => {
-                setExpiresAt(e.target.value);
-              }}
-              error={error?.fieldError('expiresAt')}
-              hint="Your local time. Leave blank to never expire."
-            />
-            <Input
-              name="maxClicks"
-              type="number"
-              inputMode="numeric"
-              min={1}
-              label="Click limit"
-              placeholder="Unlimited"
-              value={maxClicks}
-              onChange={(e) => {
-                setMaxClicks(e.target.value);
-              }}
-              error={error?.fieldError('maxClicks')}
-            />
-            <Input
-              name="linkPassword"
-              type="password"
-              label="Password"
-              placeholder="Anyone can open it"
-              autoComplete="new-password"
-              minLength={MIN_PASSWORD_LENGTH}
-              value={password}
-              onChange={(e) => {
-                setPassword(e.target.value);
-              }}
-              error={error?.fieldError('password')}
-              hint={`At least ${String(MIN_PASSWORD_LENGTH)} characters.`}
-            />
-          </div>
-        </details>
-
-        <details className="rounded-xl border border-slate-200 dark:border-slate-800">
-          <summary className="cursor-pointer px-4 py-3 text-sm font-medium select-none">
-            Campaign tracking (UTM)
-            <span className="ml-2 font-normal text-muted dark:text-slate-400">
-              tag the destination for Google Analytics and similar
-            </span>
-          </summary>
-          <div className="space-y-4 border-t border-slate-200 p-4 dark:border-slate-800">
-            <div className="grid gap-4 sm:grid-cols-3">
-              {UTM_FIELDS.map((field) => (
-                <Input
-                  key={field.key}
-                  name={field.key}
-                  label={field.label}
-                  placeholder={field.placeholder}
-                  value={utm[field.key] ?? ''}
-                  onChange={(e) => {
-                    setUtm((current) => ({ ...current, [field.key]: e.target.value }));
-                  }}
-                />
-              ))}
+        <div className="flex flex-wrap gap-2">
+          <details className="group border-line w-full rounded-lg border">
+            <summary className="hover:bg-sunken flex cursor-pointer list-none items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold select-none">
+              <Icon
+                name="arrowRight"
+                className="text-muted transition-transform group-open:rotate-90"
+              />
+              More options
+              <span className="text-muted hidden font-normal sm:inline">
+                title, expiry, click limit, password
+              </span>
+            </summary>
+            <div className="border-line grid gap-4 border-t p-4 sm:grid-cols-2">
+              <Input
+                name="title"
+                label="Title"
+                placeholder="Filled in from the page if left blank"
+                value={title}
+                maxLength={MAX_TITLE_LENGTH}
+                onChange={(e) => {
+                  setTitle(e.target.value);
+                }}
+                error={error?.fieldError('title')}
+              />
+              <Input
+                name="expiresAt"
+                type="datetime-local"
+                label="Expires"
+                value={expiresAt}
+                onChange={(e) => {
+                  setExpiresAt(e.target.value);
+                }}
+                error={error?.fieldError('expiresAt')}
+                hint="Your local time. Leave blank to never expire."
+              />
+              <Input
+                name="maxClicks"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                label="Click limit"
+                placeholder="Unlimited"
+                value={maxClicks}
+                onChange={(e) => {
+                  setMaxClicks(e.target.value);
+                }}
+                error={error?.fieldError('maxClicks')}
+              />
+              <Input
+                name="linkPassword"
+                type="password"
+                label="Password"
+                placeholder="Anyone can open it"
+                autoComplete="new-password"
+                minLength={MIN_PASSWORD_LENGTH}
+                value={password}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                }}
+                error={error?.fieldError('password')}
+                hint={`${String(MIN_PASSWORD_LENGTH)} or more characters.`}
+              />
             </div>
-            {hasUtm && (
-              <p className="text-sm break-all text-muted dark:text-slate-400">
-                Destination: <span className="font-mono">{destination}</span>
-              </p>
-            )}
-          </div>
-        </details>
+          </details>
 
-        <Button type="submit" isLoading={create.isPending}>
-          Create link
-        </Button>
+          <details className="group border-line w-full rounded-lg border">
+            <summary className="hover:bg-sunken flex cursor-pointer list-none items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold select-none">
+              <Icon
+                name="arrowRight"
+                className="text-muted transition-transform group-open:rotate-90"
+              />
+              Campaign tracking
+              <span className="text-muted hidden font-normal sm:inline">
+                UTM tags for your analytics tool
+              </span>
+            </summary>
+            <div className="border-line space-y-4 border-t p-4">
+              <div className="grid gap-4 sm:grid-cols-3">
+                {UTM_FIELDS.map((field) => (
+                  <Input
+                    key={field.key}
+                    name={field.key}
+                    label={field.label}
+                    placeholder={field.placeholder}
+                    value={utm[field.key] ?? ''}
+                    onChange={(e) => {
+                      setUtm((current) => ({ ...current, [field.key]: e.target.value }));
+                    }}
+                  />
+                ))}
+              </div>
+              {hasUtm && (
+                <p className="text-muted text-sm break-all">
+                  Destination: <span className="text-ink">{destination}</span>
+                </p>
+              )}
+            </div>
+          </details>
+        </div>
 
         {error && !error.details?.length && <ErrorMessage>{error.message}</ErrorMessage>}
+
+        {created && (
+          <div className="bg-ok-bg flex flex-wrap items-center gap-3 rounded-lg px-4 py-3">
+            <SuccessNote>Created</SuccessNote>
+            <a
+              href={created.shortUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="text-ok-ink min-w-0 truncate font-semibold underline underline-offset-4"
+            >
+              {displayUrl(created.shortUrl)}
+            </a>
+            <CopyButton value={created.shortUrl} size="sm" className="ml-auto" />
+          </div>
+        )}
       </form>
     </Card>
   );
 }
+
+// ---------------------------------------------------------------------------
+// List
+// ---------------------------------------------------------------------------
 
 function LinkRow({ url }: { url: UrlResponse }) {
   const queryClient = useQueryClient();
@@ -232,162 +385,166 @@ function LinkRow({ url }: { url: UrlResponse }) {
   });
 
   return (
-    <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 py-4 last:border-0 dark:border-slate-800">
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
+    <li className="border-line grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 border-t py-4 first:border-t-0 md:grid-cols-[minmax(0,1fr)_6rem_auto]">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
           <a
             href={url.shortUrl}
             target="_blank"
             rel="noreferrer"
-            className="text-brand-600 dark:text-brand-300 hover:text-brand-700 dark:hover:text-brand-100 font-mono font-medium"
+            className="text-[15px] font-bold hover:underline"
           >
             /{url.shortCode}
           </a>
-          <Badge tone={status.tone}>{status.label}</Badge>
-          {url.hasPassword && <Badge tone="neutral">🔒 Protected</Badge>}
+          {status.label !== 'Active' && <Badge tone={status.tone}>{status.label}</Badge>}
+          {url.hasPassword && (
+            <Badge>
+              <Icon name="lock" className="h-3 w-3" />
+              Password
+            </Badge>
+          )}
         </div>
-        <p className="mt-1 truncate text-sm text-muted dark:text-slate-400" title={url.originalUrl}>
-          {url.title ?? url.originalUrl}
+        <p className="text-muted mt-0.5 truncate text-[13px]" title={url.originalUrl}>
+          {url.title ? <span className="text-ink">{url.title} · </span> : null}
+          {displayUrl(url.originalUrl)}
         </p>
+        <p className="text-muted mt-0.5 text-xs">Created {formatRelative(url.createdAt)}</p>
       </div>
 
-      <div className="text-right">
-        <p className="text-lg font-semibold tabular-nums">{url.clickCount}</p>
-        <p className="text-xs text-muted dark:text-slate-400">clicks</p>
-      </div>
+      <p className="text-right md:order-none">
+        <span className="tnum block text-[17px] font-bold">{formatNumber(url.clickCount)}</span>
+        <span className="text-muted text-xs">
+          {url.maxClicks === null ? 'clicks' : `of ${formatNumber(url.maxClicks)}`}
+        </span>
+      </p>
 
-      <div className="flex gap-2">
-        <CopyButton value={url.shortUrl} />
-        <Link to={`/links/${url.id}`}>
-          <Button variant="secondary">Details</Button>
-        </Link>
-        <Button
-          variant="ghost"
-          isLoading={remove.isPending}
-          onClick={() => {
-            // A native confirm is deliberate here: deletion is destructive, and
-            // a custom modal would be more code for no additional safety.
-            if (window.confirm(`Delete /${url.shortCode}? Its analytics are kept.`)) {
-              remove.mutate();
-            }
-          }}
+      <div className="col-span-2 flex flex-wrap items-center gap-1.5 md:col-span-1 md:justify-end">
+        <CopyButton value={url.shortUrl} size="sm" />
+        <ButtonLink to={`/links/${url.id}`} variant="secondary" size="sm">
+          Details
+        </ButtonLink>
+        <ConfirmButton
+          confirmLabel="Delete?"
           aria-label={`Delete link ${url.shortCode}`}
+          isLoading={remove.isPending}
+          onConfirm={() => {
+            remove.mutate();
+          }}
         >
           Delete
-        </Button>
+        </ConfirmButton>
       </div>
-    </div>
+    </li>
   );
 }
 
-export function Dashboard() {
+function LinkList() {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
-
-  const overview = useQuery({
-    queryKey: ['overview'],
-    queryFn: () => analyticsApi.overview('30d'),
-  });
+  // The request goes out when typing pauses, not on every keystroke.
+  const query = useDebouncedValue(search.trim(), 300);
 
   const links = useQuery({
-    queryKey: ['urls', { page, search }],
-    queryFn: () => urlsApi.list({ page, pageSize: 10, ...(search && { search }) }),
-    // Keeps the previous page visible while the next loads, so the list does not
-    // collapse to a spinner on every keystroke or page change.
+    queryKey: ['urls', { page, search: query }],
+    queryFn: () => urlsApi.list({ page, pageSize: 10, ...(query && { search: query }) }),
+    // Keeps the previous page on screen while the next loads.
     placeholderData: keepPreviousData,
   });
 
   return (
-    <div className="space-y-8">
-      <div>
-        <h1 className="text-2xl font-bold">Dashboard</h1>
-        <p className="text-sm text-muted dark:text-slate-400">
-          Your links and how they are performing.
-        </p>
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-4">
-        <StatCard label="Total links" value={overview.data?.totalLinks ?? '—'} />
-        <StatCard label="Active" value={overview.data?.activeLinks ?? '—'} />
-        <StatCard label="Total clicks" value={overview.data?.totalClicks ?? '—'} />
-        <StatCard label="Last 30 days" value={overview.data?.clicksInRange ?? '—'} />
-      </div>
-
-      <CreateLinkForm />
-
-      <Card>
-        <div className="mb-4 flex items-center justify-between gap-4">
-          <h2 className="font-semibold">Your links</h2>
-          <div className="w-64">
+    <Card as="section" aria-labelledby="links-heading">
+      <PanelHeader
+        id="links-heading"
+        title="Your links"
+        description={
+          links.data ? `${formatNumber(links.data.meta.total)} in total` : 'Loading your links'
+        }
+        actions={
+          <div className="relative w-full sm:w-72">
+            <Icon
+              name="search"
+              className="text-muted pointer-events-none absolute top-1/2 left-3 -translate-y-1/2"
+            />
             <Input
               name="search"
               type="search"
-              placeholder="Search links…"
+              placeholder="Search links"
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
-                // Any filter change invalidates the current page number.
+                // Any filter change resets the page.
                 setPage(1);
               }}
               aria-label="Search links"
+              className="pl-9"
             />
           </div>
-        </div>
+        }
+      />
 
-        {links.isPending ? (
-          <div className="flex justify-center py-12">
-            <Spinner className="h-8 w-8 text-slate-400" />
-          </div>
-        ) : links.isError ? (
-          <ErrorMessage>Could not load your links. Please refresh.</ErrorMessage>
-        ) : links.data.items.length === 0 ? (
-          <EmptyState
-            title={search ? 'No matching links' : 'No links yet'}
-            description={
-              search
-                ? 'Try a different search term.'
-                : 'Create your first short link using the form above.'
-            }
-          />
-        ) : (
-          <>
-            <div>
-              {links.data.items.map((url) => (
-                <LinkRow key={url.id} url={url} />
-              ))}
-            </div>
+      {links.isPending ? (
+        <Loading label="Loading your links" />
+      ) : links.isError ? (
+        <ErrorMessage>Could not load your links. Please refresh.</ErrorMessage>
+      ) : links.data.items.length === 0 ? (
+        <EmptyState
+          title={query ? 'No matching links' : 'No links yet'}
+          description={
+            query
+              ? `Nothing matches “${query}”. Try part of the destination or the code.`
+              : 'Paste a URL into the form above to make your first one.'
+          }
+        />
+      ) : (
+        <>
+          <ul className={cx('transition-opacity', links.isPlaceholderData && 'opacity-60')}>
+            {links.data.items.map((url) => (
+              <LinkRow key={url.id} url={url} />
+            ))}
+          </ul>
 
-            {links.data.meta.totalPages > 1 && (
-              <div className="mt-4 flex items-center justify-between border-t border-slate-200 pt-4 dark:border-slate-800">
-                <p className="text-sm text-muted dark:text-slate-400">
-                  Page {links.data.meta.page} of {links.data.meta.totalPages} ·{' '}
-                  {links.data.meta.total} links
-                </p>
-                <div className="flex gap-2">
-                  <Button
-                    variant="secondary"
-                    disabled={!links.data.meta.hasPrev}
-                    onClick={() => {
-                      setPage((p) => p - 1);
-                    }}
-                  >
-                    Previous
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    disabled={!links.data.meta.hasNext}
-                    onClick={() => {
-                      setPage((p) => p + 1);
-                    }}
-                  >
-                    Next
-                  </Button>
-                </div>
+          {links.data.meta.totalPages > 1 && (
+            <div className="border-line mt-2 flex items-center justify-between gap-3 border-t pt-4">
+              <p className="text-muted tnum text-sm">
+                Page {links.data.meta.page} of {links.data.meta.totalPages}
+              </p>
+              <div className="flex gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={!links.data.meta.hasPrev}
+                  onClick={() => {
+                    setPage((p) => p - 1);
+                  }}
+                >
+                  Previous
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={!links.data.meta.hasNext}
+                  onClick={() => {
+                    setPage((p) => p + 1);
+                  }}
+                >
+                  Next
+                </Button>
               </div>
-            )}
-          </>
-        )}
-      </Card>
+            </div>
+          )}
+        </>
+      )}
+    </Card>
+  );
+}
+
+export function Dashboard() {
+  return (
+    <div className="space-y-8">
+      <PageHeader title="Dashboard" description="Your links and how they are doing." />
+      <Overview />
+      <CreateLinkForm />
+      <LinkList />
     </div>
   );
 }

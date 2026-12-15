@@ -26,13 +26,10 @@ test.describe('anonymous visitor', () => {
   test('shortens a link from the landing page', async ({ page }) => {
     await page.goto('/');
 
-    /**
-     * Matched loosely on purpose. The `<h1>` is broken up by a coloured span and
-     * a `<br>` — "Shorten **links.** / Share anywhere." — so an exact string
-     * would depend on how the accessible name joins those fragments, which is a
-     * detail of the markup rather than of the product.
-     */
-    await expect(page.getByRole('heading', { level: 1, name: /Shorten/i })).toBeVisible();
+    // The page's one <h1> says what the product is.
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Short links with honest analytics.' }),
+    ).toBeVisible();
 
     await page.getByLabel('Destination URL').fill('https://example.com/e2e-anonymous');
     await page.getByRole('button', { name: 'Shorten URL' }).click();
@@ -73,7 +70,9 @@ test.describe('authenticated user', () => {
 
     // The list refreshes from the server rather than optimistically inserting.
     await expect(page.getByRole('heading', { name: 'Your links' })).toBeVisible();
-    await expect(page.getByRole('link', { name: /^\/e2e-/ })).toBeVisible();
+    // Scoped to the list: the same code can also appear under "Most opened".
+    const list = page.getByRole('region', { name: 'Your links' });
+    await expect(list.getByRole('link', { name: /^\/e2e-/ })).toBeVisible();
   });
 
   test('survives a page reload — the session is restored from the cookie', async ({ page }) => {
@@ -112,7 +111,7 @@ test.describe('authenticated user', () => {
     await page.getByLabel('Destination URL').fill('https://example.com/e2e-analytics');
     await page.getByRole('button', { name: 'Create link' }).click();
 
-    await page.getByRole('button', { name: 'Details' }).first().click();
+    await page.getByRole('link', { name: 'Details' }).first().click();
 
     await expect(page.getByRole('heading', { name: 'Clicks over time' })).toBeVisible();
     // The chart bundle is lazily loaded; this proves the Suspense boundary resolves.
@@ -126,7 +125,7 @@ test.describe('link features in the browser', () => {
 
     await page.getByLabel('Destination URL').fill('https://example.com/e2e-qr');
     await page.getByRole('button', { name: 'Create link' }).click();
-    await page.getByRole('button', { name: 'Details' }).first().click();
+    await page.getByRole('link', { name: 'Details' }).first().click();
     await page.getByRole('button', { name: 'QR code' }).click();
 
     /**
@@ -152,7 +151,9 @@ test.describe('link features in the browser', () => {
     await page.getByText('More options').click();
     await page.getByLabel('Password', { exact: true }).fill('LinkSecret123');
     await page.getByRole('button', { name: 'Create link' }).click();
-    await expect(page.getByRole('link', { name: `/${alias}` })).toBeVisible();
+    // Exact: the confirmation note also links to the new short URL, and its
+    // text ("localhost:4000/<alias>") contains this one as a substring.
+    await expect(page.getByRole('link', { name: `/${alias}`, exact: true })).toBeVisible();
 
     // A fresh visitor in their own browser context: no session, no cookies,
     // opening the short link directly as someone it was shared with would.

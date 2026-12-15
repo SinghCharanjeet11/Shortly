@@ -215,3 +215,32 @@ describe('ApiError', () => {
     expect(error.fieldError('customAlias')).toBeUndefined();
   });
 });
+
+describe('responses that are not the JSON envelope', () => {
+  /** A proxy's HTML error page: `json()` rejects, as it does in a browser. */
+  const htmlResponse = (status: number) =>
+    ({
+      status,
+      ok: false,
+      json: () => Promise.reject(new SyntaxError('Unexpected token <')),
+    }) as Response;
+
+  it('turns a proxy 502 into an ApiError that says the service is unavailable', async () => {
+    fetchMock.mockResolvedValueOnce(htmlResponse(502));
+
+    const error = await apiRequest('/urls').catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(502);
+    expect((error as ApiError).code).toBe('SERVICE_UNAVAILABLE');
+  });
+
+  it('keeps the status of any other unreadable response', async () => {
+    fetchMock.mockResolvedValueOnce(htmlResponse(500));
+
+    const error = await apiRequest('/urls').catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(500);
+  });
+});

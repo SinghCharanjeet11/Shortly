@@ -81,6 +81,31 @@ export class ApiError extends Error {
  * This variable *is* the stampede guard: concurrent 401s all await the same
  * promise rather than starting their own refresh.
  */
+/**
+ * Reads the JSON envelope, or turns a non-JSON body into an `ApiError`.
+ *
+ * Not every response comes from the API. During a deploy, or when the API is
+ * down, the reverse proxy answers with its own HTML error page (a 502 or 504);
+ * a network middlebox may too. `response.json()` on that throws a bare
+ * `SyntaxError`, which every caller then reported as "Something went wrong"
+ * with nothing to go on. This keeps the status and says what happened.
+ */
+async function readEnvelope<T>(response: Response): Promise<ApiResponse<T>> {
+  try {
+    return (await response.json()) as ApiResponse<T>;
+  } catch {
+    const unavailable =
+      response.status === 502 || response.status === 503 || response.status === 504;
+    throw new ApiError(
+      unavailable ? 'SERVICE_UNAVAILABLE' : 'INTERNAL_ERROR',
+      unavailable
+        ? 'Shortly is restarting or unavailable. Please try again in a moment.'
+        : `Unexpected response from the server (${String(response.status)}).`,
+      response.status,
+    );
+  }
+}
+
 let refreshPromise: Promise<boolean> | null = null;
 
 async function performRefresh(): Promise<boolean> {
@@ -161,7 +186,7 @@ export async function apiRequestWithMeta<TData>(
   // 204 has no body to parse.
   if (response.status === 204) return { data: undefined as TData };
 
-  const payload = (await response.json()) as ApiResponse<TData>;
+  const payload = await readEnvelope<TData>(response);
 
   if (payload.success) {
     return payload.meta ? { data: payload.data, meta: payload.meta } : { data: payload.data };
@@ -219,7 +244,7 @@ export async function apiBlob(path: string, _isRetry = false): Promise<Blob> {
   if (response.ok) return response.blob();
 
   // Errors still arrive as the JSON envelope, whatever the success type is.
-  const payload = (await response.json()) as ApiResponse<never>;
+  const payload = await readEnvelope<never>(response);
   const { code, message, details } = payload.success
     ? { code: 'INTERNAL_ERROR' as const, message: 'Unexpected response', details: undefined }
     : payload.error;

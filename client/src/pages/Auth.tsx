@@ -1,19 +1,31 @@
 /**
  * Sign in and sign up.
  *
- * Both share one component: the forms differ by a single field and the endpoint
- * called, so two near-identical files would be duplication that drifts apart.
+ * One component: the forms differ by a single field and the endpoint called,
+ * so two near-identical files would be duplication that drifts.
  */
 
 import { useState, type FormEvent } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../store/AuthContext.js';
 import { ApiError } from '../api/client.js';
-import { Button, Card, ErrorMessage, Input, Spinner } from '../components/ui.js';
+import { Button, ErrorMessage, Input, Loading } from '../components/ui.js';
 
 interface AuthPageProps {
   mode: 'login' | 'register';
 }
+
+const BENEFITS = [
+  ['Keep every link', 'Anonymous links work, but only an account can find them again.'],
+  [
+    'Change where they go',
+    'Edit the destination, the code, an expiry or a password after sharing.',
+  ],
+  [
+    'See who opens them',
+    'Clicks over time, countries, referrers and devices, with bots set aside.',
+  ],
+] as const;
 
 export function AuthPage({ mode }: AuthPageProps) {
   const { user, isLoading, login, register } = useAuth();
@@ -27,26 +39,12 @@ export function AuthPage({ mode }: AuthPageProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const isRegister = mode === 'register';
+  /** Where `RequireUser` was sending them before it asked them to sign in. */
+  const from = (location.state as { from?: string } | null)?.from ?? '/dashboard';
 
-  // Wait for the session-restore attempt before deciding — rendering the form
-  // first would flash it at an already-signed-in user.
-  if (isLoading) {
-    return (
-      <div className="flex justify-center py-20">
-        <Spinner className="h-8 w-8 text-slate-400" />
-      </div>
-    );
-  }
-
-  if (user) {
-    /**
-     * Return the user where they were headed before being asked to sign in,
-     * falling back to the dashboard. `ProtectedRoute` records that in
-     * `location.state`.
-     */
-    const from = (location.state as { from?: string } | null)?.from ?? '/dashboard';
-    return <Navigate to={from} replace />;
-  }
+  // Wait for the session restore, so the form never flashes at a signed-in user.
+  if (isLoading) return <Loading label="Restoring your session" className="py-24" />;
+  if (user) return <Navigate to={from} replace />;
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -57,12 +55,13 @@ export function AuthPage({ mode }: AuthPageProps) {
 
     void action
       .then(() => {
-        // React Router 7 returns a promise from `navigate`.
-        void navigate('/dashboard');
+        void navigate(from, { replace: true });
       })
       .catch((err: unknown) => {
         setError(
-          err instanceof ApiError ? err : new ApiError('UNKNOWN', 'Something went wrong', 0),
+          err instanceof ApiError
+            ? err
+            : new ApiError('UNKNOWN', 'Could not reach Shortly. Check your connection.', 0),
         );
       })
       .finally(() => {
@@ -71,18 +70,18 @@ export function AuthPage({ mode }: AuthPageProps) {
   };
 
   return (
-    <div className="mx-auto max-w-md py-8">
-      <Card className="space-y-6">
-        <div className="space-y-1 text-center">
-          <h1 className="text-2xl font-bold">
-            {isRegister ? 'Create an account' : 'Welcome back'}
-          </h1>
-          <p className="text-sm text-muted dark:text-slate-400">
-            {isRegister ? 'Save your links and see who clicks them.' : 'Sign in to your dashboard.'}
-          </p>
-        </div>
+    <div className="grid gap-12 py-8 sm:py-14 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)] lg:gap-20">
+      <div>
+        <h1 className="text-[32px] leading-tight font-extrabold sm:text-[36px]">
+          {isRegister ? 'Create your account' : 'Welcome back'}
+        </h1>
+        <p className="text-muted mt-2 text-[17px]">
+          {isRegister
+            ? 'Free. Your email and a password are all it takes.'
+            : 'Sign in to your links and their clicks.'}
+        </p>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="mt-8 space-y-4" noValidate={false}>
           {isRegister && (
             <Input
               name="name"
@@ -119,46 +118,56 @@ export function AuthPage({ mode }: AuthPageProps) {
               setPassword(e.target.value);
             }}
             error={error?.fieldError('password')}
-            hint={isRegister ? 'At least 8 characters, with a number and mixed case.' : undefined}
+            hint={
+              isRegister
+                ? '8 or more characters, with upper and lower case and a number.'
+                : undefined
+            }
             required
             // Tells a password manager whether to offer a saved credential or
             // generate a new one.
             autoComplete={isRegister ? 'new-password' : 'current-password'}
           />
 
-          <Button type="submit" isLoading={isSubmitting} className="w-full">
+          <Button type="submit" size="lg" isLoading={isSubmitting} className="w-full">
             {isRegister ? 'Create account' : 'Sign in'}
           </Button>
 
-          {/* Only show the top-level message when it is not already attached to
-              a specific field, to avoid saying the same thing twice. */}
+          {/* Only when the message is not already attached to a field. */}
           {error && !error.details?.length && <ErrorMessage>{error.message}</ErrorMessage>}
         </form>
 
-        <p className="text-center text-sm text-slate-600 dark:text-slate-400">
-          {isRegister ? (
-            <>
-              Already have an account?{' '}
-              <Link
-                to="/login"
-                className="text-brand-600 dark:text-brand-300 font-medium hover:underline"
-              >
-                Sign in
-              </Link>
-            </>
-          ) : (
-            <>
-              New to Shortly?{' '}
-              <Link
-                to="/register"
-                className="text-brand-600 dark:text-brand-300 font-medium hover:underline"
-              >
-                Create an account
-              </Link>
-            </>
-          )}
+        <p className="text-muted mt-6 text-[15px]">
+          {isRegister ? 'Already have an account? ' : 'New to Shortly? '}
+          <Link
+            to={isRegister ? '/login' : '/register'}
+            state={location.state as { from?: string } | null}
+            className="text-ink font-semibold underline underline-offset-4"
+          >
+            {isRegister ? 'Sign in' : 'Create an account'}
+          </Link>
         </p>
-      </Card>
+      </div>
+
+      {/* What the account is for, beside the form rather than in the way of it. */}
+      <aside
+        aria-labelledby="benefits-heading"
+        className="bg-accent text-on-accent rounded-2xl p-8 sm:p-10"
+      >
+        <h2 id="benefits-heading" className="text-[26px] leading-tight font-extrabold">
+          What an account gives you
+        </h2>
+        <ul className="mt-8 space-y-7">
+          {BENEFITS.map(([title, body]) => (
+            <li key={title}>
+              <p className="font-display text-[22px] leading-tight font-extrabold tracking-[-0.02em]">
+                {title}
+              </p>
+              <p className="mt-1 max-w-[46ch] text-[16px] opacity-85">{body}</p>
+            </li>
+          ))}
+        </ul>
+      </aside>
     </div>
   );
 }

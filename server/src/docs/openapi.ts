@@ -101,10 +101,10 @@ export const openApiDocument = createDocument({
       '',
       'Two mechanisms, for two audiences:',
       '',
-      '- **Bearer token** — a short-lived (15 min) JWT for interactive sessions.',
+      '- **Bearer token**: a short-lived (15 min) JWT for interactive sessions.',
       '  Obtain one from `/auth/login`; refresh it via `/auth/refresh`, which',
       '  uses an httpOnly cookie the browser sends automatically.',
-      '- **API key** — a long-lived credential for scripts and services, sent as',
+      '- **API key**: a long-lived credential for scripts and services, sent as',
       '  `X-API-Key`. Keys cannot manage other keys: if a leaked key could mint',
       '  replacements, revoking it would accomplish nothing.',
       '',
@@ -189,7 +189,7 @@ export const openApiDocument = createDocument({
       post: {
         tags: ['Auth'],
         summary: 'Revoke the current session',
-        description: 'Idempotent — safe to call with a stale or absent cookie.',
+        description: 'Idempotent, so safe to call with a stale or absent cookie.',
         responses: { '200': { description: 'Logged out' } },
       },
     },
@@ -213,7 +213,7 @@ export const openApiDocument = createDocument({
         description:
           'Requires the current password, even with a valid session. Hard-deletes ' +
           'the account with every link, click, API key and session it owns, and ' +
-          'stops its links redirecting immediately. Session only — API keys are rejected.',
+          'stops its links redirecting immediately. Session only: API keys are rejected.',
         security: [{ bearerAuth: [] }],
         requestBody: { content: { 'application/json': { schema: deleteAccountSchema } } },
         responses: {
@@ -272,13 +272,13 @@ export const openApiDocument = createDocument({
         description:
           'Works with or without authentication. An authenticated link is owned ' +
           'by the caller; an anonymous one has no owner and cannot be managed ' +
-          'later. Destinations are validated against SSRF — private, loopback ' +
+          'later. Destinations are validated against SSRF: private, loopback ' +
           'and cloud-metadata addresses are rejected, including via DNS.\n\n' +
           '**Idempotency.** Send an `Idempotency-Key` header to make a retry safe: ' +
           'a repeat of the same key with the same body replays the original ' +
           'response (marked `Idempotent-Replay: true`) instead of creating a ' +
           'second link. Records last 24 hours and are scoped to the caller. ' +
-          'Reusing a key with a *different* body is a 422 — replaying would ' +
+          'Reusing a key with a *different* body is a 422, because replaying would ' +
           'return a link for the wrong destination. Failed attempts are not ' +
           'stored, so a corrected retry succeeds.',
         security: [{ bearerAuth: [] }, { apiKeyAuth: [] }, {}],
@@ -303,7 +303,7 @@ export const openApiDocument = createDocument({
           ),
           '409': errorResponse('Alias taken or reserved, or the same key is still in flight'),
           '422': errorResponse('Idempotency key reused with a different body'),
-          '429': errorResponse('Rate limited — 10/hour anonymous, 100/hour authenticated'),
+          '429': errorResponse('Rate limited: 10/hour anonymous, 100/hour authenticated'),
         },
       },
       get: {
@@ -326,7 +326,7 @@ export const openApiDocument = createDocument({
         tags: ['Links'],
         summary: 'Get one link',
         description:
-          'Returns 404 — not 403 — for a link owned by someone else, so the ' +
+          'Returns 404 (not 403) for a link owned by someone else, so the ' +
           'endpoint never confirms that a resource exists to a caller who cannot ' +
           'access it.',
         security: [{ bearerAuth: [] }, { apiKeyAuth: [] }],
@@ -437,7 +437,7 @@ export const openApiDocument = createDocument({
         tags: ['Analytics'],
         summary: 'Analytics for one link',
         description:
-          'Aggregates only — individual click rows are never returned, because a ' +
+          'Aggregates only. Individual click rows are never returned, because a ' +
           'raw click log is re-identifying even without an IP address. Bot traffic ' +
           'is recorded but excluded by default.',
         security: [{ bearerAuth: [] }, { apiKeyAuth: [] }],
@@ -471,13 +471,13 @@ export const openApiDocument = createDocument({
         tags: ['API keys'],
         summary: 'Create an API key',
         description:
-          'The plaintext key is returned exactly once — only its hash is stored, ' +
+          'The plaintext key is returned exactly once. Only its hash is stored, ' +
           'so it cannot be recovered afterwards. Requires a session: an API key ' +
           'cannot create further API keys.',
         security: [{ bearerAuth: [] }],
         requestBody: { content: { 'application/json': { schema: createApiKeySchema } } },
         responses: {
-          '201': { description: 'Key created — copy it now' },
+          '201': { description: 'Key created. Copy it now' },
           '401': errorResponse('Requires a session, not an API key'),
         },
       },
@@ -526,7 +526,7 @@ export const openApiDocument = createDocument({
         tags: ['Admin'],
         summary: 'Every link on the platform',
         description:
-          'Unscoped by owner, including anonymous links — which is where most abuse ' +
+          'Unscoped by owner, including anonymous links, which is where most abuse ' +
           'lives and which no user dashboard can see. `search` matches the ' +
           'destination as well as the code, because a report names a domain.',
         security: [{ bearerAuth: [] }],
