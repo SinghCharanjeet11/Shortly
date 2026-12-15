@@ -3,7 +3,7 @@
  *
  * These are the schema-level guarantees the service depends on. Ownership
  * enforcement and the database interactions need a live Postgres and are covered
- * by integration tests in Phase 9; what is testable in isolation are the rules
+ * by the integration tests; what is testable in isolation are the rules
  * that decide what a valid management request even looks like.
  */
 

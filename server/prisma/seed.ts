@@ -205,7 +205,7 @@ async function main(): Promise<void> {
 
   // --- Clicks -------------------------------------------------------------
   // Backfill 30 days of history on one link so the analytics time-series chart
-  // has a realistic shape to render as soon as Phase 6 lands.
+  // has a realistic shape to render.
   const analyticsTarget = await prisma.url.findUnique({
     where: { shortCode: SEED_CODES.github },
   });

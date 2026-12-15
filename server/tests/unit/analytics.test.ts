@@ -3,7 +3,7 @@
  * range handling.
  *
  * The pipeline itself (queue → worker → batched insert) needs Redis, Postgres
- * and a running worker; it is covered by integration tests in Phase 9. What is
+ * and a running worker; it is covered by the integration tests. What is
  * testable in isolation is the classification logic that decides what each click
  * row actually says.
  */

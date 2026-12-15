@@ -82,9 +82,9 @@ function assertAliasAllowed(alias: string): void {
  * caller learns nothing at all. This is the behaviour GitHub and Stripe use for
  * private resources, for the same reason.
  *
- * (The Phase 4 plan in docs/WORKFLOW.md said 403. Changed deliberately: the
- * semantic clarity of 403 is not worth the existence disclosure, and the tests
- * assert the 404 behaviour.)
+ * (The original plan said 403. Changed deliberately: the semantic clarity of
+ * 403 is not worth the existence disclosure, and the tests assert the 404
+ * behaviour.)
  *
  * Anonymous links fall out of this for free: their `userId` is null, which
  * matches no caller, so nobody can manage a link that belongs to nobody.

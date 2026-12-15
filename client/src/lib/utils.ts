@@ -1,9 +1,9 @@
 /**
- * The `cn` helper every shadcn component imports.
+ * The `cn` helper every component uses to combine class names.
  *
  * `clsx` joins conditional class names; `tailwind-merge` then resolves
  * conflicts by keeping the *last* utility in each group. That second step is
- * what makes shadcn components overridable:
+ * what makes components overridable from outside:
  *
  *   cn('px-4 py-2', 'px-6')  →  'py-2 px-6'
  *

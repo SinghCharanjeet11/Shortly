@@ -11,8 +11,8 @@
  *     finished" is a real distinction for both users and crawlers.
  *
  *   • **Never block on analytics.** Recording a click must not delay the
- *     redirect. Phase 6 replaces the fire-and-forget increment below with a
- *     queue push.
+ *     redirect. The click is pushed onto a queue and recorded later by the
+ *     worker.
  */
 
 import type { Request, Response } from 'express';
@@ -262,7 +262,7 @@ const resolveRedirect = async (req: Request, res: Response): Promise<void> =>
        * Click cap, checked and incremented atomically against Postgres' count
        * plus the unflushed Redis delta.
        *
-       * This is what Phase 6 unlocks. Previously capped links could not be
+       * This is what the Redis counter unlocks. Previously capped links could not be
        * cached at all, because the cached `clickCount` went stale on the very
        * next redirect. The Redis delta supplies the live remainder, so the cap
        * stays exact — and capped links now get the same cache benefit as

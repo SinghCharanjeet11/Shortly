@@ -1,5 +1,5 @@
 /**
- * The Phase 7 feature set, end to end against real Postgres and Redis.
+ * The link features, end to end against real Postgres and Redis.
  *
  * Each of these was previously covered only by unit tests of its schema or its
  * pure helper — which proves the *shape* is right and nothing about whether the

@@ -408,4 +408,4 @@ docker-compose.prod.yml   the full production stack
 
 [Charanjeet Singh](https://github.com/SinghCharanjeet11)
 
-Released under the MIT licence.
+Released under the [MIT licence](LICENSE).

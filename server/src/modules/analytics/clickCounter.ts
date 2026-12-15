@@ -3,7 +3,7 @@
  *
  * ## The problem this solves
  *
- * Phase 5 could not cache click-capped links. The cap is checked against
+ * Click-capped links could not be cached at first. The cap is checked against
  * `clickCount`, which changes on every redirect, so a cached copy went stale
  * instantly and the cap silently stopped working. The workaround was to exclude
  * capped links from the cache — correct, but it meant the links most likely to

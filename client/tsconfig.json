@@ -18,9 +18,8 @@
     "emitDeclarationOnly": true,
 
     /*
-     * `@/*` alias — required by shadcn/ui, which generates components that
-     * import each other through it. Mirrored in vite.config.ts, since TypeScript
-     * only resolves types here; the bundler needs its own copy.
+     * `@/*` alias for imports from src/. Mirrored in vite.config.ts, since
+     * TypeScript only resolves types here; the bundler needs its own copy.
      *
      * Deliberately no `baseUrl`. TypeScript 6 reports it as deprecated (TS5101)
      * and drops it in 7, which fails `tsc -b` outright — taking `npm run build`,

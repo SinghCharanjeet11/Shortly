@@ -96,8 +96,9 @@ export const urlRepository = {
    * counts whenever two redirects for the same link overlap, which at redirect
    * volume is constantly.
    *
-   * Phase 6 moves this off the hot path entirely: Redis absorbs the increments
-   * and the worker flushes them in batches.
+   * Ordinary redirects do not call this: Redis absorbs their increments and
+   * the worker flushes them in batches. A successful password unlock still
+   * counts here directly.
    */
   async incrementClickCount(id: string): Promise<void> {
     await prisma.url.update({

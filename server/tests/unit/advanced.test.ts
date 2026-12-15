@@ -1,8 +1,8 @@
 /**
- * Phase 7 features: QR generation, API key contract, bulk limits.
+ * Link features: QR generation, API key contract, bulk limits.
  *
  * The stateful parts (key verification, the maintenance sweep) need a database
- * and are covered by integration tests in Phase 9.
+ * and are covered by the integration tests.
  */
 
 import { describe, expect, it } from 'vitest';

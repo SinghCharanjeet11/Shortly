@@ -1,9 +1,8 @@
 # Local development infrastructure.
 #
-# Phase 0 runs only the stateful dependencies in Docker (Postgres + Redis) while the
-# API and worker run on the host with hot reload — that is the fastest inner loop.
-# Phase 10 adds `api` and `worker` service definitions here so the whole stack can be
-# brought up exactly as it runs in production.
+# Only the stateful dependencies run in Docker (Postgres and Redis). The API, worker
+# and client run on the host with hot reload, which is the fastest inner loop. The
+# whole stack, as it runs in production, is in docker-compose.prod.yml.
 #
 #   npm run docker:up      start
 #   npm run docker:reset   wipe volumes and start clean
