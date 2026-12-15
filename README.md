@@ -341,7 +341,7 @@ Everything ships as Docker images: `server/Dockerfile` builds the API, worker an
 docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
 ```
 
-That starts Postgres, Redis, the migration job, the API, the worker and nginx, in order, waiting on health checks between them. [`docs/DEPLOY.md`](docs/DEPLOY.md) covers a single server with Caddy for HTTPS, Railway, every production variable, and the proxy-hop setting that keeps rate limiting honest.
+That starts Postgres, Redis, the migration job, the API, the worker and nginx, in order, waiting on health checks between them. `.env.example` lists every variable; in production, generate fresh secrets and set `TRUST_PROXY_HOPS` to the real number of proxies in front of the API, so rate limiting sees each visitor's own IP.
 
 ## Project structure
 
@@ -374,7 +374,7 @@ client/                   React single-page app
 └── nginx.conf            SPA, API proxy and security headers
 
 e2e/                      Playwright journeys against the real stack
-docs/                     design document, deployment guide, build notes
+docs/                     design document and build notes
 docker-compose.yml        Postgres and Redis for development
 docker-compose.prod.yml   the full production stack
 ```
@@ -389,7 +389,7 @@ docker-compose.prod.yml   the full production stack
 | Accounts, rotating sessions, API keys, data export and deletion | Done                                                                                            |
 | Admin console and moderation                                    | Done                                                                                            |
 | Docker images, production Compose stack, CI                     | Done                                                                                            |
-| Public deployment                                               | In progress, following [`docs/DEPLOY.md`](docs/DEPLOY.md)                                       |
+| Public deployment                                               | In progress                                                                                     |
 | City-level analytics                                            | Needs an edge that sends a city header, such as Cloudflare; otherwise "Unknown"                 |
 | Admin search at large scale                                     | Planned: a trigram index before the link table grows large                                      |
 | Analytics at 100x volume                                        | Planned: monthly partitions with daily rollups, described in [`docs/DESIGN.md`](docs/DESIGN.md) |
