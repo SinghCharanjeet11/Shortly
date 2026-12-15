@@ -2,7 +2,7 @@
  * Authentication primitives: password hashing, keyed hashing, and JWTs.
  *
  * The service-level flows (rotation, reuse detection) need a database and are
- * covered by integration tests in Phase 9. What is testable in isolation here
+ * covered by the integration tests. What is testable in isolation here
  * are the cryptographic building blocks those flows rest on.
  */
 

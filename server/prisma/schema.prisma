@@ -1,6 +1,6 @@
 // Shortly data model.
 //
-// The shape here follows directly from the access patterns in docs/WORKFLOW.md:
+// The shape here follows directly from the access patterns (docs/DESIGN.md §1):
 //   • `urls` is read constantly by short_code  → that column carries a unique B-tree index
 //   • `clicks` is write-heavy and append-only  → narrow rows, no updates, batched inserts
 //   • `users` is read rarely, on auth only     → no special tuning needed
@@ -114,9 +114,9 @@ model Url {
 
   /// Serves the dashboard's default query: this user's links, newest first.
   @@index([userId, createdAt(sort: Desc)])
-  /// Serves the scheduled expiry sweep. See the migration note in docs/WORKFLOW.md
-  /// about narrowing this to a partial index (`WHERE expires_at IS NOT NULL`),
-  /// which Prisma cannot express natively.
+  /// Serves the scheduled expiry sweep. docs/DESIGN.md §8 covers narrowing this
+  /// to a partial index (`WHERE expires_at IS NOT NULL`), which Prisma cannot
+  /// express natively.
   @@index([expiresAt])
   @@map("urls")
 }

@@ -8,7 +8,7 @@
  *      latency while it refills; nothing is wrong.
  *   2. **Rate-limit counters** — losing them briefly resets someone's window.
  *      Acceptable; the alternative (a durable store on every request) is worse.
- *   3. **Analytics queue** (Phase 6) — genuinely durable. Queued click events
+ *   3. **Analytics queue** — genuinely durable. Queued click events
  *      must survive a restart, which is why docker-compose enables AOF.
  *
  * Only the third needs persistence, and that is the reason the container is

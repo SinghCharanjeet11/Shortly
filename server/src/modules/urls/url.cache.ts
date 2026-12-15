@@ -108,7 +108,7 @@ export const urlCache = {
   /**
    * Caches a resolved link.
    *
-   * Every link is cacheable as of Phase 6. Click-capped links used to be
+   * Every link is cacheable. Click-capped links used to be
    * excluded because their cached `clickCount` went stale immediately; the Redis
    * delta counter now supplies the live remainder, so the cap stays exact.
    */

@@ -106,7 +106,7 @@ export const authService = {
        * Registration necessarily leaks whether an address is taken — there is no
        * way to accept a duplicate signup silently and still be usable. Login and
        * password-reset are where enumeration is actually prevented; the mitigation
-       * for this endpoint is rate limiting (Phase 5), not a vague message.
+       * for this endpoint is rate limiting, not a vague message.
        */
       throw new EmailTakenError();
     }

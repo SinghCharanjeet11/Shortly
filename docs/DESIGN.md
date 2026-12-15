@@ -1,8 +1,7 @@
 # Shortly — System Design
 
-> `WORKFLOW.md` records **what** we agreed to build and in what order. This document
-> records **why the system is shaped the way it is**, what each decision cost, and what
-> would have to change to run it a hundred times larger.
+> This document records **why the system is shaped the way it is**, what each decision
+> cost, and what would have to change to run it a hundred times larger.
 >
 > Where the code says "noted in `docs/DESIGN.md`", this is the note. Every one of those
 > references is answered in §8.

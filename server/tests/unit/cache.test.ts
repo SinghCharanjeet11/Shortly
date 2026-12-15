@@ -2,7 +2,7 @@
  * Cache key construction and the cacheability rule.
  *
  * The live cache behaviour (population, invalidation, negative entries) needs a
- * real Redis and is covered by integration tests in Phase 9. What is worth
+ * real Redis and is covered by the integration tests. What is worth
  * pinning down in isolation are the invariants that silently break things when
  * violated — a mistyped key never errors, it just never hits.
  */

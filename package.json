@@ -10,7 +10,7 @@
     "node": ">=22.0.0",
     "npm": ">=10.0.0"
   },
-  "//workspaces": "`client` is added in Phase 8; listing a path that does not exist yet would break npm install.",
+  "//workspaces": "packages/* holds the shared API contract; server and client both depend on it.",
   "workspaces": [
     "packages/*",
     "server",
