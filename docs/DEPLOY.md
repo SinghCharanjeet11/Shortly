@@ -4,8 +4,6 @@ Two routes, both verified against this repository: a single server running
 `docker-compose.prod.yml`, or a platform such as Railway that builds each
 Dockerfile as its own service. Read **Before you start** whichever you pick.
 
-**On AWS Lightsail?** Follow [`deploy/lightsail/README.md`](../deploy/lightsail/README.md): a tested, step-by-step guide using prebuilt images and Caddy for HTTPS.
-
 ---
 
 ## Before you start

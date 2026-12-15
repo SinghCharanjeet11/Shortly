@@ -8,7 +8,7 @@
 #   - Redis is capped to fit beside everything else in 1 GB.
 #
 # Run from this folder:  docker compose up -d
-# Settings come from .env beside this file (see .env.example).
+# Settings come from .env beside this file, written by make-env.sh.
 
 name: shortly
 

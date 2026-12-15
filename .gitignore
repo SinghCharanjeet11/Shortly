@@ -42,3 +42,6 @@ Thumbs.db
 
 # Design tooling scratch output
 .taste-skill/
+
+# Local-only notes, such as deployment steps
+*.local.md
