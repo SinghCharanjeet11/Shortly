@@ -1,0 +1,9 @@
+# Caddy terminates HTTPS and hands everything to the client's nginx, which
+# serves the app and proxies the API and short links. Caddy obtains and renews
+# the Let's Encrypt certificate for DOMAIN by itself, and redirects http to
+# https.
+
+{$DOMAIN} {
+	encode zstd gzip
+	reverse_proxy client:80
+}

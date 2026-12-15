@@ -343,6 +343,8 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
 
 That starts Postgres, Redis, the migration job, the API, the worker and nginx, in order, waiting on health checks between them. [`docs/DEPLOY.md`](docs/DEPLOY.md) covers a single server with Caddy for HTTPS, Railway, every production variable, and the proxy-hop setting that keeps rate limiting honest.
 
+**On AWS Lightsail:** [`deploy/lightsail/README.md`](deploy/lightsail/README.md) is a tested, step-by-step guide for a $7 a month server. GitHub Actions publishes the images to GitHub Container Registry after CI passes on `main`, so the server only pulls them.
+
 ## Project structure
 
 ```text

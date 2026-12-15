@@ -1,0 +1,127 @@
+# Shortly on one small server (an AWS Lightsail 1 GB instance).
+#
+# The same stack as docker-compose.prod.yml, with three differences:
+#   - images are pulled from GitHub Container Registry instead of built here,
+#     because compiling on a 1 GB machine runs out of memory;
+#   - Caddy sits in front and gets a free HTTPS certificate for DOMAIN, so
+#     there are two proxies before the API (Caddy, then nginx);
+#   - Redis is capped to fit beside everything else in 1 GB.
+#
+# Run from this folder:  docker compose up -d
+# Settings come from .env beside this file (see .env.example).
+
+name: shortly
+
+x-app-env: &app_env
+  NODE_ENV: production
+  PORT: 4000
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  DATABASE_URL: postgresql://shortly:${POSTGRES_PASSWORD}@postgres:5432/shortly?schema=public
+  REDIS_URL: redis://redis:6379
+  BASE_URL: https://${DOMAIN}
+  CLIENT_URL: https://${DOMAIN}
+  JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET is required}
+  JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET is required}
+  IP_HASH_PEPPER: ${IP_HASH_PEPPER:?IP_HASH_PEPPER is required}
+  # Caddy, then the client's nginx. Exactly the real count: higher would let a
+  # visitor forge X-Forwarded-For, lower would put everyone on one IP.
+  TRUST_PROXY_HOPS: 2
+  SSRF_ALLOW_PRIVATE_HOSTS: 'false'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: shortly
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: shortly
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U shortly -d shortly']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # noeviction: the click queue lives here, and an evicted job is a lost
+    # click. 128 MB is far more than a project's queue and cache need.
+    command: redis-server --appendonly yes --maxmemory 128mb --maxmemory-policy noeviction
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  migrate:
+    image: ghcr.io/singhcharanjeet11/shortly-migrate:${IMAGE_TAG:-latest}
+    environment:
+      DATABASE_URL: postgresql://shortly:${POSTGRES_PASSWORD}@postgres:5432/shortly?schema=public
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: 'no'
+
+  api:
+    image: ghcr.io/singhcharanjeet11/shortly-server:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    environment: *app_env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    image: ghcr.io/singhcharanjeet11/shortly-server:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    command: ['node', 'dist/workers/clickWorker.js']
+    environment: *app_env
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  client:
+    image: ghcr.io/singhcharanjeet11/shortly-client:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    # No published port: only Caddy reaches it.
+    depends_on:
+      - api
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    environment:
+      DOMAIN: ${DOMAIN:?DOMAIN is required}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Certificates live here. Keep this volume, or every restart asks
+      # Let's Encrypt for a new one and soon hits its rate limit.
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - client
+
+volumes:
+  postgres_data:
+  redis_data:
+  caddy_data:
+  caddy_config:
