@@ -6,6 +6,8 @@
   "description": "The API contract shared by the Shortly server and client: Zod schemas, inferred types, and constants.",
   "//exports": "Consumers import from '@shortly/shared'. Sub-path exports are deliberately NOT offered — one entry point keeps the contract discoverable.",
   "main": "./dist/index.js",
+  "//sideEffects": "No module here does anything on import: every export is a constant, a type or a Zod schema. Declaring it lets the client bundle drop the schemas it never uses; without it, Zod and every schema shipped to every visitor although the client imports three constants.",
+  "sideEffects": false,
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {

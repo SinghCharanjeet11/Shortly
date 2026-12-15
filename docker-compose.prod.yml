@@ -97,7 +97,11 @@ services:
       IP_HASH_PEPPER: ${IP_HASH_PEPPER:?IP_HASH_PEPPER is required}
       # Exactly one proxy (nginx) sits in front. Too high and a client can spoof
       # X-Forwarded-For to defeat per-IP rate limiting.
-      TRUST_PROXY_HOPS: 1
+      # 1 = only the bundled nginx in front. Put a TLS terminator (Caddy, a load
+      # balancer) before it and this must be 2, or every visitor shares one IP
+      # for rate limiting. Never set it higher than the real count: a client
+      # could then forge X-Forwarded-For.
+      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
       # Must stay false in production — true re-opens the SSRF hole.
       SSRF_ALLOW_PRIVATE_HOSTS: 'false'
     depends_on:

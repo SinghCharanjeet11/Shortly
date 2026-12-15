@@ -1,175 +1,180 @@
 /**
- * Application shell: header, navigation, theme toggle.
+ * Page shells.
+ *
+ *   SiteLayout  public pages that are not the landing page: sign in, sign up,
+ *               the unlock page, 404. A plain bar and a centred column.
+ *   AppShell    every signed-in screen. A top bar on the page ground with the
+ *               product, its three destinations and the account.
+ *
+ * The landing page brings its own full-bleed composition (pages/landing).
+ *
+ * Both shells keep their navigation on phones. The previous header hid the
+ * signed-in nav below 768px entirely, so on a phone there was no way to reach
+ * Settings or Admin except by typing the URL.
  */
 
-import { useEffect, useState } from 'react';
+import { type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../store/AuthContext.js';
-import { Button, cx } from './ui.js';
+import { Logo, ThemeToggle } from './Brand.js';
+import { Button, ButtonLink, cx } from './ui.js';
 
-function ThemeToggle() {
-  const [isDark, setIsDark] = useState(() => document.documentElement.classList.contains('dark'));
-
-  useEffect(() => {
-    document.documentElement.classList.toggle('dark', isDark);
-    // Persisted so the inline script in index.html can apply it before first
-    // paint on the next visit, avoiding a flash of the wrong theme.
-    localStorage.setItem('shortly-theme', isDark ? 'dark' : 'light');
-  }, [isDark]);
-
+/** The first thing Tab reaches on every page. */
+export function SkipLink() {
   return (
-    <button
-      onClick={() => {
-        setIsDark((v) => !v);
-      }}
-      // The icon alone conveys nothing to a screen reader.
-      aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-      className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
+    <a
+      href="#main"
+      className="bg-surface text-ink sr-only rounded-lg px-4 py-2 font-semibold focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50"
     >
-      {isDark ? '☀' : '☾'}
-    </button>
+      Skip to content
+    </a>
   );
 }
 
-export function Layout() {
-  const { user, logout } = useAuth();
-  const navigate = useNavigate();
+function SiteFooter() {
+  return (
+    <footer className="text-muted mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-8 text-sm sm:px-8">
+      <span>Shortly. Short links, honest analytics.</span>
+      <nav aria-label="Footer" className="flex gap-5">
+        <Link to="/" className="hover:text-ink">
+          Home
+        </Link>
+        <a href="/api/docs" className="hover:text-ink">
+          API docs
+        </a>
+      </nav>
+    </footer>
+  );
+}
 
-  const navLinkClass = ({ isActive }: { isActive: boolean }) =>
-    cx(
-      'rounded-full px-3 py-1.5 text-sm font-medium transition-colors',
-      isActive
-        ? 'bg-brand-100 text-brand-700 dark:bg-slate-800 dark:text-white'
-        : 'text-muted hover:text-ink dark:text-slate-400 dark:hover:text-white',
-    );
+export function SiteLayout() {
+  const { user } = useAuth();
 
   return (
-    <div className="flex min-h-screen flex-col">
-      {/* Lets a keyboard user jump past the nav — the first thing Tab reveals. */}
-      <a
-        href="#main"
-        className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:shadow dark:focus:bg-slate-900"
-      >
-        Skip to content
-      </a>
-
-      {/*
-        No bottom border, deliberately. The reference separates header from hero
-        with whitespace alone — a rule across the page cuts the soft, open feel
-        the cream canvas exists to create.
-      */}
-      <header>
-        <div className="mx-auto grid max-w-6xl grid-cols-[auto_1fr_auto] items-center gap-4 px-6 py-5">
-          <Link to="/" className="flex items-center gap-2 text-xl font-bold">
-            {/* Chain glyph, matching the reference's link mark. */}
-            <svg
-              className="text-brand-700 dark:text-brand-300 h-6 w-6"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              aria-hidden="true"
-            >
-              <path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7" />
-              <path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" />
-            </svg>
-            {/*
-              The wordmark is the one place the Purgatory display face is used.
-              `font-logo` comes from the --font-logo theme token; it falls back
-              to Raleway until the font file is added.
-            */}
-            <span className="font-logo">Shortly</span>
-          </Link>
-
-          {/*
-            Centre column. The grid's `1fr` middle track keeps the nav optically
-            centred on the page however wide the logo or right-hand actions get —
-            which a flex `justify-between` cannot do.
-          */}
-          <nav className="hidden items-center justify-center gap-8 md:flex" aria-label="Main">
-            {user ? (
-              <>
-                <NavLink to="/dashboard" className={navLinkClass}>
-                  Dashboard
-                </NavLink>
-                <NavLink to="/settings" className={navLinkClass}>
-                  API keys
-                </NavLink>
-                {/*
-                  Shown only to admins — hiding it from everyone else keeps the
-                  nav honest rather than advertising a link that would bounce
-                  them straight back. The access decision itself is the server's;
-                  this is presentation.
-                */}
-                {user.role === 'ADMIN' && (
-                  <NavLink to="/admin" className={navLinkClass}>
-                    Admin
-                  </NavLink>
-                )}
-              </>
-            ) : (
-              <>
-                <a href="#features" className={navLinkClass({ isActive: false })}>
-                  Features
-                </a>
-                <a href="#result" className={navLinkClass({ isActive: false })}>
-                  How it works
-                </a>
-              </>
-            )}
-          </nav>
-
-          <div className="flex items-center justify-end gap-2">
-            <ThemeToggle />
-            {user ? (
-              <>
-                <Button
-                  variant="ghost"
-                  onClick={() => {
-                    /**
-                     * Navigate FIRST, then log out — the order matters.
-                     *
-                     * Clearing the user while still on a protected page makes
-                     * `ProtectedRoute` re-render with `user === null` and
-                     * redirect to /login, which wins the race against this
-                     * navigation. The user asked to sign out and lands on a
-                     * login form instead of the home page.
-                     *
-                     * Leaving the protected route first unmounts that guard, so
-                     * the subsequent state change has nothing to react to.
-                     */
-                    void navigate('/');
-
-                    // Errors are swallowed: `logout` clears local state in a
-                    // `finally`, so a failed request still ends the session here.
-                    void logout().catch(() => undefined);
-                  }}
-                >
-                  Sign out
-                </Button>
-              </>
-            ) : (
-              <>
-                <NavLink to="/login" className={navLinkClass}>
-                  Log in
-                </NavLink>
-                <Link to="/register">
-                  <Button>Get Started</Button>
-                </Link>
-              </>
-            )}
-          </div>
+    <div className="flex min-h-svh flex-col">
+      <SkipLink />
+      <header className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-5 py-5 sm:px-8">
+        <Logo />
+        <div className="flex items-center gap-1 sm:gap-2">
+          <ThemeToggle />
+          {user ? (
+            <ButtonLink to="/dashboard" size="sm">
+              Your links
+            </ButtonLink>
+          ) : (
+            <>
+              <NavLink
+                to="/login"
+                className={({ isActive }) =>
+                  cx(
+                    'rounded-full px-3 py-1.5 text-sm font-semibold',
+                    isActive ? 'text-ink' : 'text-muted hover:text-ink',
+                  )
+                }
+              >
+                Log in
+              </NavLink>
+              <ButtonLink to="/register" size="sm">
+                Get started
+              </ButtonLink>
+            </>
+          )}
         </div>
       </header>
 
-      <main id="main" className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">
+      <main id="main" className="mx-auto w-full max-w-6xl flex-1 px-5 sm:px-8">
         <Outlet />
       </main>
 
-      <footer className="py-8 text-center text-sm text-muted dark:text-slate-400">
-        Shortly — short links with real analytics.
-      </footer>
+      <SiteFooter />
+    </div>
+  );
+}
+
+function AppNavLink({ to, children }: { to: string; children: ReactNode }) {
+  return (
+    <NavLink
+      to={to}
+      className={({ isActive }) =>
+        cx(
+          'flex h-9 items-center rounded-full px-3.5 text-sm font-semibold whitespace-nowrap transition-colors',
+          // A neutral pill for the current screen: the accent is kept for data
+          // and the primary action, not for chrome.
+          isActive ? 'bg-sunken text-ink' : 'text-muted hover:text-ink',
+        )
+      }
+    >
+      {children}
+    </NavLink>
+  );
+}
+
+export function AppShell() {
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
+
+  const nav = (
+    <>
+      <AppNavLink to="/dashboard">Dashboard</AppNavLink>
+      <AppNavLink to="/settings">Settings</AppNavLink>
+      {/*
+        Shown only to admins. Presentation, not access control: the server's
+        authorize('ADMIN') is the boundary.
+      */}
+      {user?.role === 'ADMIN' && <AppNavLink to="/admin">Admin</AppNavLink>}
+    </>
+  );
+
+  return (
+    <div className="flex min-h-svh flex-col">
+      <SkipLink />
+      <header className="border-line border-b">
+        <div className="mx-auto flex h-16 w-full max-w-6xl items-center gap-6 px-5 sm:px-8">
+          <Logo to="/dashboard" />
+          <nav aria-label="Main" className="hidden items-center gap-1 sm:flex">
+            {nav}
+          </nav>
+          <div className="ml-auto flex items-center gap-1 sm:gap-2">
+            <ThemeToggle />
+            {user && (
+              <span
+                className="text-muted hidden max-w-48 truncate text-sm lg:block"
+                title={user.email}
+              >
+                {user.email}
+              </span>
+            )}
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                /**
+                 * Navigate FIRST, then log out. Clearing the user while still
+                 * on a protected page lets ProtectedRoute redirect to /login,
+                 * which wins the race; leaving first unmounts that guard.
+                 */
+                void navigate('/');
+                // `logout` clears local state in a `finally`, so a failed
+                // request still ends the session here.
+                void logout().catch(() => undefined);
+              }}
+            >
+              Sign out
+            </Button>
+          </div>
+        </div>
+        {/* The same destinations on a phone, as a scrollable row under the bar. */}
+        <nav
+          aria-label="Main"
+          className="-mt-1 flex items-center gap-1 overflow-x-auto px-3 pb-2 sm:hidden"
+        >
+          {nav}
+        </nav>
+      </header>
+
+      <main id="main" className="mx-auto w-full max-w-6xl flex-1 px-5 py-8 sm:px-8 sm:py-10">
+        <Outlet />
+      </main>
     </div>
   );
 }

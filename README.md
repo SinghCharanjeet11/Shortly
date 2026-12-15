@@ -9,7 +9,8 @@ short-code engine.
 > - [`docs/DESIGN.md`](docs/DESIGN.md) — the system-design document: capacity math, the trade-off
 >   behind each decision, known limitations, and what changes at 100x. **Start here.**
 > - [`docs/WORKFLOW.md`](docs/WORKFLOW.md) — the original plan and the 10-phase build order.
-> - [`docs/PHASE-10.md`](docs/PHASE-10.md) — containerisation and deployment notes.
+> - [`docs/DEPLOY.md`](docs/DEPLOY.md) — how to deploy it: one server with Compose, or Railway.
+> - [`docs/PHASE-10.md`](docs/PHASE-10.md) — containerisation notes from the build.
 
 ---
 
@@ -160,7 +161,8 @@ Shortly/
 ├─ docs/
 │  ├─ DESIGN.md       # capacity math, trade-offs, limitations, 100x plan
 │  ├─ WORKFLOW.md     # the original plan and build order
-│  └─ PHASE-10.md     # containerisation and deployment
+│  ├─ DEPLOY.md       # deployment guide
+│  └─ PHASE-10.md     # containerisation notes
 ├─ docker-compose.yml      # Postgres + Redis for development
 └─ docker-compose.prod.yml # the full stack: postgres, redis, api, worker, client
 ```

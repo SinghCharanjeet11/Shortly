@@ -7,15 +7,19 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import jwt from 'jsonwebtoken';
+import { env } from '../../src/config/env.js';
 import { hashPassword, verifyPassword, getDummyHash } from '../../src/utils/password.js';
 import { hashToken, hashIp, safeCompare } from '../../src/utils/hash.js';
 import {
   durationToMs,
   generateRefreshToken,
+  refreshCookieOptions,
+  sessionHintCookieOptions,
   signAccessToken,
   verifyAccessToken,
 } from '../../src/modules/auth/token.service.js';
-import { TokenInvalidError } from '../../src/common/errors.js';
+import { TokenExpiredError, TokenInvalidError } from '../../src/common/errors.js';
 
 describe('password hashing', () => {
   it('produces an argon2id hash', async () => {
@@ -201,5 +205,52 @@ describe('access tokens', () => {
       'base64url',
     );
     expect(() => verifyAccessToken(`${header}.${payload}.fakesig`)).toThrow(TokenInvalidError);
+  });
+});
+
+describe('access token claims and expiry', () => {
+  const userId = '019fc929-dd05-728f-912e-76c6465a24b4';
+
+  it('rejects a correctly signed token whose type is not "access"', () => {
+    // Signed with the real secret, so only the type check stands between a
+    // token of another kind and an authenticated request.
+    const token = jwt.sign({ sub: userId, type: 'refresh' }, env.JWT_ACCESS_SECRET, {
+      algorithm: 'HS256',
+    });
+    expect(() => verifyAccessToken(token)).toThrow(TokenInvalidError);
+  });
+
+  it('reports an expired token as expired, not invalid', () => {
+    // The client treats the two differently: expired means refresh and retry.
+    const token = jwt.sign(
+      { sub: userId, role: 'USER', type: 'access', exp: Math.floor(Date.now() / 1000) - 60 },
+      env.JWT_ACCESS_SECRET,
+      { algorithm: 'HS256' },
+    );
+    expect(() => verifyAccessToken(token)).toThrow(TokenExpiredError);
+  });
+});
+
+describe('session cookies', () => {
+  it('keeps the refresh token out of JavaScript and off cross-site requests', () => {
+    const options = refreshCookieOptions();
+    expect(options.httpOnly).toBe(true);
+    expect(options.sameSite).toBe('strict');
+    expect(options.path).toBe('/api/v1/auth');
+    expect(options.maxAge).toBe(durationToMs(env.JWT_REFRESH_TTL));
+    // Secure only in production: a Secure cookie is dropped over http://localhost.
+    expect(options.secure).toBe(env.NODE_ENV === 'production');
+  });
+
+  it('makes the session hint readable site-wide but otherwise matches the refresh cookie', () => {
+    const hint = sessionHintCookieOptions();
+    const refresh = refreshCookieOptions();
+    // Readable by the SPA on every page, which is its whole purpose. It holds
+    // a constant and grants nothing, so being readable exposes nothing.
+    expect(hint.httpOnly).toBe(false);
+    expect(hint.path).toBe('/');
+    expect(hint.sameSite).toBe(refresh.sameSite);
+    expect(hint.secure).toBe(refresh.secure);
+    expect(hint.maxAge).toBe(refresh.maxAge);
   });
 });

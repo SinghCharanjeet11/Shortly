@@ -3,14 +3,25 @@
  */
 
 import { useEffect, useState } from 'react';
-import { Button } from './ui.js';
+import { Button, Icon } from './ui.js';
 
-export function CopyButton({ value, label = 'Copy' }: { value: string; label?: string }) {
+export function CopyButton({
+  value,
+  label = 'Copy',
+  variant = 'secondary',
+  size = 'md',
+  className,
+}: {
+  value: string;
+  label?: string;
+  variant?: 'primary' | 'secondary' | 'ghost';
+  size?: 'sm' | 'md' | 'lg';
+  className?: string;
+}) {
   const [copied, setCopied] = useState(false);
 
-  // Reset the confirmation after a moment. The cleanup matters: without it, a
-  // component unmounted before the timeout fires would set state on a dead
-  // component, and rapid clicks would stack overlapping timers.
+  // Reset the confirmation after a moment. The cleanup stops rapid clicks
+  // stacking timers, and a timer firing on an unmounted component.
   useEffect(() => {
     if (!copied) return;
     const timer = setTimeout(() => {
@@ -29,20 +40,22 @@ export function CopyButton({ value, label = 'Copy' }: { value: string; label?: s
       })
       .catch(() => {
         // The Clipboard API needs a secure context and permission. Rather than
-        // failing silently, fall back to selecting the text so the user can copy
-        // it manually.
+        // failing silently, offer the text so it can be copied by hand.
         window.prompt('Copy this link:', value);
       });
   };
 
   return (
     <Button
-      variant="secondary"
+      variant={variant}
+      size={size}
       onClick={handleCopy}
-      // The label changes visually; this keeps screen readers in step.
+      className={className}
+      // The visible label changes; this keeps screen readers in step.
       aria-label={copied ? 'Copied to clipboard' : `${label} ${value}`}
     >
-      {copied ? '✓ Copied' : label}
+      <Icon name={copied ? 'check' : 'copy'} />
+      {copied ? 'Copied' : label}
     </Button>
   );
 }

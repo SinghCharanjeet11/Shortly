@@ -8,3 +8,4 @@ package-lock.json
 # Prisma owns this file's formatting via `prisma format`.
 server/prisma/migrations/
 server/src/generated/
+.taste-skill

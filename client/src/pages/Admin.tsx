@@ -1,134 +1,86 @@
 /**
- * Admin console — platform stats and abuse moderation.
+ * Admin console: platform totals and link moderation.
  *
- * ## Why this page exists separately from the dashboard
+ * Separate from the dashboard because it answers a different question ("what
+ * is the platform doing, and what needs stopping?") from a different data
+ * source, and an admin field must never leak into a user's view.
  *
- * The dashboard answers "what are *my* links doing". This answers "what is the
- * platform doing, and what needs stopping" — a different question with a
- * different data source, and one that must never leak into the user-facing view.
- * Keeping them as separate pages backed by separate endpoints means an admin
- * field cannot accidentally appear in a normal user's dashboard.
- *
- * ## The role check here is convenience, not security
- *
- * `RequireAdmin` in `App.tsx` hides the page from non-admins so they do not meet
- * a wall of 403s. That is a UX affordance and nothing more: the real boundary is
- * `authorize('ADMIN')` on the server, which does not care what the client
- * renders. Anyone can edit their own JavaScript; nobody can edit ours.
+ * The client-side role check (`RequireUser role="ADMIN"`) is convenience; the
+ * server's `authorize('ADMIN')` is the boundary.
  */
 
 import { useState, type FormEvent } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AdminUrlResponse } from '@shortly/shared';
 import { adminApi } from '../api/endpoints.js';
-import { Badge, Button, Card, EmptyState, ErrorMessage, Input, Spinner } from '../components/ui.js';
+import {
+  Badge,
+  Button,
+  Card,
+  cx,
+  EmptyState,
+  ErrorMessage,
+  Icon,
+  Input,
+  Loading,
+  PageHeader,
+  PanelHeader,
+  useDebouncedValue,
+} from '../components/ui.js';
+import { displayUrl, formatCompact, formatNumber } from '../lib/linkStatus.js';
 
-/** Compact number formatting, so 1,240,000 does not wrap a stat tile. */
-const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
-const exact = new Intl.NumberFormat();
-
-function StatTile({ label, value, hint }: { label: string; value: number; hint?: string }) {
-  return (
-    <Card className="flex flex-col gap-1">
-      <span className="text-xs font-medium tracking-wide text-muted dark:text-slate-400 uppercase">
-        {label}
-      </span>
-      {/* `title` carries the exact figure — compact notation is for scanning, not for precision. */}
-      <span className="text-2xl font-bold tabular-nums" title={exact.format(value)}>
-        {compact.format(value)}
-      </span>
-      {hint && <span className="text-xs text-muted dark:text-slate-400">{hint}</span>}
-    </Card>
-  );
-}
-
-function StatsPanel() {
+function StatsStrip() {
   const stats = useQuery({ queryKey: ['admin', 'stats'], queryFn: () => adminApi.stats() });
 
-  if (stats.isLoading) {
-    return (
-      <div className="flex justify-center py-10">
-        <Spinner className="h-6 w-6 text-slate-400" />
-      </div>
-    );
-  }
-
-  if (stats.isError || !stats.data) {
-    return <ErrorMessage>Could not load platform stats.</ErrorMessage>;
-  }
+  if (stats.isPending) return <Loading className="py-8" />;
+  if (stats.isError) return <ErrorMessage>Could not load platform stats.</ErrorMessage>;
 
   const { users, urls, clicks } = stats.data;
+  const items = [
+    ['Users', users.total, `${formatNumber(users.newLast7Days)} new this week`],
+    ['Links', urls.total, `${formatNumber(urls.newLast7Days)} new this week`],
+    ['Disabled links', urls.disabled, `${formatNumber(urls.anonymous)} links are anonymous`],
+    // The bot share decides whether the headline traffic figure means anything.
+    [
+      'Clicks, last 24 hours',
+      clicks.last24Hours,
+      `${(clicks.botShare * 100).toFixed(1)}% bots, all time`,
+    ],
+  ] as const;
 
   return (
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-      <StatTile
-        label="Users"
-        value={users.total}
-        hint={`+${String(users.newLast7Days)} this week`}
-      />
-      <StatTile label="Links" value={urls.total} hint={`+${String(urls.newLast7Days)} this week`} />
-      <StatTile
-        label="Disabled"
-        value={urls.disabled}
-        hint={`${String(urls.anonymous)} anonymous`}
-      />
-      <StatTile
-        label="Clicks (24h)"
-        value={clicks.last24Hours}
-        // The bot share is the number that decides whether the headline traffic
-        // figure means anything at all.
-        hint={`${(clicks.botShare * 100).toFixed(1)}% bots all-time`}
-      />
-    </div>
-  );
-}
-
-function UrlRow({
-  url,
-  onModerate,
-}: {
-  url: AdminUrlResponse;
-  onModerate: (u: AdminUrlResponse) => void;
-}) {
-  return (
-    <div className="flex flex-col gap-2 border-b border-slate-200 py-3 last:border-0 sm:flex-row sm:items-center sm:justify-between dark:border-slate-700">
-      <div className="min-w-0">
-        <div className="flex items-center gap-2">
-          <span className="font-mono text-sm font-medium">/{url.shortCode}</span>
-          {!url.isActive && <Badge tone="danger">Disabled</Badge>}
-          {url.hasPassword && <Badge tone="neutral">Protected</Badge>}
+    <dl className="bg-surface border-line grid grid-cols-2 overflow-hidden rounded-xl border lg:grid-cols-4">
+      {items.map(([label, value, hint], i) => (
+        <div
+          key={label}
+          className={cx(
+            'border-line px-5 py-4',
+            i % 2 === 1 && 'border-l',
+            i >= 2 && 'border-t lg:border-t-0',
+            i === 2 && 'lg:border-l',
+          )}
+        >
+          <dt className="text-muted text-[13px]">{label}</dt>
+          {/* `title` carries the exact figure; compact notation is for scanning. */}
+          <dd
+            className="font-display tnum mt-1 text-[28px] leading-none font-extrabold"
+            title={formatNumber(value)}
+          >
+            {formatCompact(value)}
+          </dd>
+          <dd className="text-muted mt-1.5 text-xs">{hint}</dd>
         </div>
-        {/* `break-all` because a hostile destination is often a very long URL with
-            no spaces, which would otherwise blow out the layout. */}
-        <p className="mt-0.5 truncate text-xs break-all text-muted dark:text-slate-400">
-          {url.originalUrl}
-        </p>
-        <p className="mt-0.5 text-xs text-slate-400">
-          {url.owner ? url.owner.email : 'anonymous'} · {exact.format(url.clickCount)} clicks
-        </p>
-      </div>
-
-      <Button
-        variant={url.isActive ? 'danger' : 'secondary'}
-        onClick={() => {
-          onModerate(url);
-        }}
-      >
-        {url.isActive ? 'Ban' : 'Restore'}
-      </Button>
-    </div>
+      ))}
+    </dl>
   );
 }
 
 /**
- * Confirmation step that also collects the reason.
- *
- * The reason is required by the API, and deliberately so: a disabled link with
- * no explanation is indistinguishable from one its owner paused, leaving the
- * next person no way to judge whether restoring it is safe. Asking for it here
- * doubles as the confirmation for an action that changes what the public sees.
+ * Collects the reason, which the API requires: a disabled link with no
+ * explanation is indistinguishable from one its owner paused, leaving the next
+ * admin no way to judge whether restoring it is safe.
  */
-function ModerationPrompt({
+function ModerationForm({
   url,
   onCancel,
   onConfirm,
@@ -150,39 +102,39 @@ function ModerationPrompt({
   };
 
   return (
-    <Card className="border-amber-300 bg-amber-50 dark:border-amber-700 dark:bg-amber-950/30">
-      <form onSubmit={submit} className="space-y-3">
-        <div>
-          <h3 className="font-semibold">
-            {banning ? 'Ban' : 'Restore'} <span className="font-mono">/{url.shortCode}</span>
-          </h3>
-          <p className="text-xs break-all text-slate-600 dark:text-slate-400">{url.originalUrl}</p>
-        </div>
-
-        <Input
-          label="Reason"
-          value={reason}
-          onChange={(e) => {
-            setReason(e.target.value);
-          }}
-          placeholder={banning ? 'e.g. phishing report #124' : 'e.g. report was incorrect'}
-          hint="Recorded in the audit log with your account."
-          required
-          minLength={3}
-        />
-
-        {error && <ErrorMessage>{error}</ErrorMessage>}
-
-        <div className="flex gap-2">
-          <Button type="submit" variant={banning ? 'danger' : 'primary'} disabled={pending}>
-            {pending ? 'Working…' : banning ? 'Ban link' : 'Restore link'}
-          </Button>
-          <Button type="button" variant="secondary" onClick={onCancel} disabled={pending}>
-            Cancel
-          </Button>
-        </div>
-      </form>
-    </Card>
+    <form
+      onSubmit={submit}
+      className={cx('mt-3 space-y-3 rounded-lg p-4', banning ? 'bg-bad-bg' : 'bg-sunken')}
+    >
+      <Input
+        name={`reason-${url.id}`}
+        label={banning ? 'Why is it being banned?' : 'Why is it being restored?'}
+        value={reason}
+        onChange={(e) => {
+          setReason(e.target.value);
+        }}
+        placeholder={banning ? 'e.g. phishing report #124' : 'e.g. report was mistaken'}
+        hint="Recorded in the audit log with your account."
+        required
+        minLength={3}
+        autoFocus
+      />
+      {error && <ErrorMessage>{error}</ErrorMessage>}
+      <div className="flex gap-2">
+        <Button
+          type="submit"
+          size="sm"
+          variant={banning ? 'danger' : 'primary'}
+          isLoading={pending}
+          disabled={reason.trim().length < 3}
+        >
+          {banning ? 'Ban link' : 'Restore link'}
+        </Button>
+        <Button size="sm" variant="ghost" onClick={onCancel} disabled={pending}>
+          Cancel
+        </Button>
+      </div>
+    </form>
   );
 }
 
@@ -190,13 +142,12 @@ export function Admin() {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
-  const [moderating, setModerating] = useState<AdminUrlResponse | null>(null);
+  const [moderatingId, setModeratingId] = useState<string | null>(null);
+  const query = useDebouncedValue(search.trim(), 300);
 
   const urls = useQuery({
-    queryKey: ['admin', 'urls', { search, page }],
-    queryFn: () => adminApi.listUrls({ search: search || undefined, page }),
-    // Keeps the previous page on screen while the next loads, so the list does
-    // not collapse to a spinner on every keystroke.
+    queryKey: ['admin', 'urls', { search: query, page }],
+    queryFn: () => adminApi.listUrls({ search: query || undefined, page }),
     placeholderData: keepPreviousData,
   });
 
@@ -204,98 +155,137 @@ export function Admin() {
     mutationFn: ({ url, reason }: { url: AdminUrlResponse; reason: string }) =>
       url.isActive ? adminApi.ban(url.id, reason) : adminApi.unban(url.id, reason),
     onSuccess: () => {
-      setModerating(null);
-      // Both the listing and the counters change, so invalidate the whole
-      // admin subtree rather than guessing at individual keys.
+      setModeratingId(null);
+      // The listing and the totals both change.
       void queryClient.invalidateQueries({ queryKey: ['admin'] });
     },
   });
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">Admin</h1>
-        <p className="text-sm text-muted dark:text-slate-400">
-          Platform-wide activity and abuse moderation. Banning a link takes effect immediately.
-        </p>
-      </div>
+    <div className="space-y-8">
+      <PageHeader
+        title="Admin"
+        description="Platform activity and link moderation. A ban takes effect on the next click."
+      />
 
-      <StatsPanel />
+      <StatsStrip />
 
-      <Card>
-        <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-          <h2 className="font-semibold">All links</h2>
-          <div className="w-full sm:w-72">
-            <Input
-              label="Search"
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                // Any filter change invalidates the current page number.
-                setPage(1);
-              }}
-              placeholder="Destination, code or title…"
-              hint="Search matches the destination — how an abuse report usually arrives."
-            />
-          </div>
-        </div>
+      <Card as="section" aria-labelledby="all-links-heading">
+        <PanelHeader
+          id="all-links-heading"
+          title="All links"
+          description={urls.data ? `${formatNumber(urls.data.meta.total)} links` : undefined}
+          actions={
+            <div className="relative w-full sm:w-80">
+              <Icon
+                name="search"
+                className="text-muted pointer-events-none absolute top-1/2 left-3 -translate-y-1/2"
+              />
+              <Input
+                name="adminSearch"
+                type="search"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+                placeholder="Destination, code or title"
+                aria-label="Search all links"
+                className="pl-9"
+              />
+            </div>
+          }
+        />
 
-        {moderating && (
-          <div className="mb-4">
-            <ModerationPrompt
-              url={moderating}
-              pending={moderate.isPending}
-              error={moderate.isError ? 'Could not apply that change. Try again.' : null}
-              onCancel={() => {
-                setModerating(null);
-                moderate.reset();
-              }}
-              onConfirm={(reason) => {
-                moderate.mutate({ url: moderating, reason });
-              }}
-            />
-          </div>
+        {urls.isPending ? (
+          <Loading />
+        ) : urls.isError ? (
+          <ErrorMessage>Could not load links.</ErrorMessage>
+        ) : urls.data.items.length === 0 ? (
+          <EmptyState title="No links found" description="Try part of the destination address." />
+        ) : (
+          <ul className={cx('transition-opacity', urls.isPlaceholderData && 'opacity-60')}>
+            {urls.data.items.map((url) => (
+              <li key={url.id} className="border-line border-t py-4 first:border-t-0">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-bold">/{url.shortCode}</span>
+                      {!url.isActive && <Badge tone="danger">Disabled</Badge>}
+                      {url.hasPassword && <Badge>Password</Badge>}
+                    </div>
+                    {/* `break-all`: a hostile destination is often one huge token. */}
+                    <p
+                      className="text-muted mt-0.5 line-clamp-1 text-[13px] break-all"
+                      title={url.originalUrl}
+                    >
+                      {displayUrl(url.originalUrl)}
+                    </p>
+                    <p className="text-muted mt-0.5 text-xs">
+                      {url.owner ? url.owner.email : 'Anonymous'} ·{' '}
+                      <span className="tnum">{formatNumber(url.clickCount)}</span>
+                      {url.clickCount === 1 ? ' click' : ' clicks'}
+                    </p>
+                  </div>
+                  {moderatingId !== url.id && (
+                    <Button
+                      size="sm"
+                      variant={url.isActive ? 'ghost' : 'secondary'}
+                      className={url.isActive ? 'text-bad-ink hover:bg-bad-bg' : undefined}
+                      onClick={() => {
+                        moderate.reset();
+                        setModeratingId(url.id);
+                      }}
+                    >
+                      {url.isActive ? 'Ban' : 'Restore'}
+                    </Button>
+                  )}
+                </div>
+                {moderatingId === url.id && (
+                  <ModerationForm
+                    url={url}
+                    pending={moderate.isPending}
+                    error={moderate.isError ? 'Could not apply that change. Try again.' : null}
+                    onCancel={() => {
+                      setModeratingId(null);
+                    }}
+                    onConfirm={(reason) => {
+                      moderate.mutate({ url, reason });
+                    }}
+                  />
+                )}
+              </li>
+            ))}
+          </ul>
         )}
-
-        {urls.isLoading && (
-          <div className="flex justify-center py-10">
-            <Spinner className="h-6 w-6 text-slate-400" />
-          </div>
-        )}
-
-        {urls.isError && <ErrorMessage>Could not load links.</ErrorMessage>}
-
-        {urls.data && urls.data.items.length === 0 && (
-          <EmptyState title="No links found" description="Try a different search term." />
-        )}
-
-        {urls.data?.items.map((url) => (
-          <UrlRow key={url.id} url={url} onModerate={setModerating} />
-        ))}
 
         {urls.data && urls.data.meta.totalPages > 1 && (
-          <div className="mt-4 flex items-center justify-between text-sm">
-            <Button
-              variant="secondary"
-              disabled={!urls.data.meta.hasPrev}
-              onClick={() => {
-                setPage((p) => p - 1);
-              }}
-            >
-              Previous
-            </Button>
-            <span className="text-muted dark:text-slate-400">
+          <div className="border-line mt-2 flex items-center justify-between gap-3 border-t pt-4">
+            <p className="text-muted tnum text-sm">
               Page {urls.data.meta.page} of {urls.data.meta.totalPages}
-            </span>
-            <Button
-              variant="secondary"
-              disabled={!urls.data.meta.hasNext}
-              onClick={() => {
-                setPage((p) => p + 1);
-              }}
-            >
-              Next
-            </Button>
+            </p>
+            <div className="flex gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={!urls.data.meta.hasPrev}
+                onClick={() => {
+                  setPage((p) => p - 1);
+                }}
+              >
+                Previous
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={!urls.data.meta.hasNext}
+                onClick={() => {
+                  setPage((p) => p + 1);
+                }}
+              >
+                Next
+              </Button>
+            </div>
           </div>
         )}
       </Card>

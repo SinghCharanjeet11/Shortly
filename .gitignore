@@ -39,3 +39,6 @@ Thumbs.db
 .eslintcache
 .turbo/
 .cache/
+
+# Design tooling scratch output
+.taste-skill/
