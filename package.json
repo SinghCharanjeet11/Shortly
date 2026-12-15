@@ -60,5 +60,9 @@
     "prettier": "^3.9.6",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.65.0"
+  },
+  "//overrides": "effect: @prisma/config pins 3.20.0, which has a ReDoS advisory (GHSA for Schema.TemplateLiteral); 3.22.6 is the same major with the fix. Only the Prisma CLI config loader uses it. Remove once Prisma ships a fixed pin.",
+  "overrides": {
+    "effect": "3.22.6"
   }
 }
